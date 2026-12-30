@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ZenoUseCppWinRT>false</ZenoUseCppWinRT>
+  </PropertyGroup>
+  <Import Project="..\Common\NuGetPackages.props" />
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{B41C8E7A-3D29-4F05-9E12-6C5A21B8D4E3}</ProjectGuid>
+    <ConfigurationType>Application</ConfigurationType>
+    <VcpkgEnabled>false</VcpkgEnabled>
+    <TargetName>kugou-timeline</TargetName>
+  </PropertyGroup>
+  <Import Project="..\Common\CppProject.props" />
+  <PropertyGroup>
+    <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\plugins\</OutDir>
+    <IntDir>$(SolutionDir)obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Label="Globals">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(ProjectDir)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>UNICODE;_UNICODE;_WIN32_WINNT=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <AdditionalDependencies>kernel32.lib;user32.lib;advapi32.lib;ole32.lib;psapi.lib</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="kugou_timeline_main.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="kugou_timeline_protocol.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="kugou_timeline.rc" />
+  </ItemGroup>
+  <Import Project="..\Common\NuGetPackages.targets" />
+</Project>

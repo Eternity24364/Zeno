@@ -1,0 +1,14 @@
+#pragma code_page(65001)
+#include <winnt.h>
+#include "appinfo.hpp"
+#include "../ids.h"
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+
+STRINGTABLE
+BEGIN
+    IDS_ALREADY_RUNNING             APP_DISPLAY_NAME " 已在运行！"
+    IDS_RESTART_REQUIRED            APP_DISPLAY_NAME " 已更新，请重启 Windows 资源管理器或重启电脑以使更新生效。"
+    IDS_EXPLORER_RESTARTED_TOO_MUCH "Windows 资源管理器在过去 30 秒内重启了两次！为防止系统不稳定，" APP_DISPLAY_NAME " 将立即退出。"
+    IDS_EXIT                        "退出"
+END

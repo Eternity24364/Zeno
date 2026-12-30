@@ -1,0 +1,45 @@
+#pragma code_page(65001)
+#include <winver.h>
+#include "appinfo.hpp"
+#include "ids.h"
+
+IDI_MAINICON ICON "Zeno.ico"
+IDI_TRAYWHITEICON ICON "Zeno.white.ico"
+IDI_TRAYBLACKICON ICON "Zeno.black.ico"
+IDI_LYRICS_DARK ICON "lyrics_dark.ico"
+IDI_LYRICS_LIGHT ICON "lyrics_light.ico"
+
+#ifdef _DEBUG
+#define VER_FILEFLAGS VS_FF_DEBUG
+#else
+#define VER_FILEFLAGS 0x0L
+#endif
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION APP_VERSION_FIXED
+ PRODUCTVERSION APP_VERSION_FIXED
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS VER_FILEFLAGS
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Zeno"
+            VALUE "FileDescription", "Zeno"
+            VALUE "FileVersion", UTF8_APP_VERSION
+            VALUE "InternalName", UTF8_APP_NAME
+            VALUE "LegalCopyright", "Copyright (C) " APP_COPYRIGHT_YEAR
+            VALUE "OriginalFilename", UTF8_APP_NAME ".exe"
+            VALUE "ProductName", UTF8_APP_DISPLAY_NAME
+            VALUE "ProductVersion", UTF8_APP_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

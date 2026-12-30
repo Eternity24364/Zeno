@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="..\Common\NuGetPackages.props" />
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{59F844AA-8D3C-431C-B8CC-57682915F551}</ProjectGuid>
+    <ConfigurationType>Application</ConfigurationType>
+    <GenerateManifest>true</GenerateManifest>
+    <RootNamespace>Zeno</RootNamespace>
+    <TargetName>Zeno</TargetName>
+    <CppWinRTGenerateWindowsMetadata>false</CppWinRTGenerateWindowsMetadata>
+  </PropertyGroup>
+  <Import Project="..\Common\CppProject.props" />
+  <ItemDefinitionGroup Label="Globals">
+    <ClCompile>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(ProjectDir)src;$(ProjectDir)src\modules\lyrics;$(ProjectDir)resources;$(SolutionDir);$(SolutionDir)ExplorerTAP\Generated Files\$(Platform)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WINRT_NO_MODULE_LOCK;CURL_STATICLIB;UNICODE;_UNICODE;_WIN32_WINNT=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/Wv:18 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies Condition="'$(Configuration)'=='Release'">libcurl.lib;spdlog.lib;fmt.lib;zs.lib;advapi32.lib;bcrypt.lib;comctl32.lib;comdlg32.lib;coremessaging.lib;crypt32.lib;d2d1.lib;delayimp.lib;dwmapi.lib;dwrite.lib;gdi32.lib;iphlpapi.lib;mincore.lib;mmdevapi.lib;normaliz.lib;ole32.lib;onecore.lib;pathcch.lib;pdh.lib;powrprof.lib;runtimeobject.lib;secur32.lib;shcore.lib;shell32.lib;shlwapi.lib;uiautomationcore.lib;user32.lib;windowscodecs.lib;wldap32.lib;ws2_32.lib;wtsapi32.lib</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(Configuration)'=='Debug'">libcurl-d.lib;spdlogd.lib;fmtd.lib;zsd.lib;advapi32.lib;bcrypt.lib;comctl32.lib;comdlg32.lib;coremessaging.lib;crypt32.lib;d2d1.lib;delayimp.lib;dwmapi.lib;dwrite.lib;gdi32.lib;iphlpapi.lib;mincore.lib;mmdevapi.lib;normaliz.lib;ole32.lib;onecore.lib;pathcch.lib;pdh.lib;powrprof.lib;runtimeobject.lib;secur32.lib;shcore.lib;shell32.lib;shlwapi.lib;uiautomationcore.lib;user32.lib;windowscodecs.lib;wldap32.lib;ws2_32.lib;wtsapi32.lib</AdditionalDependencies>
+      <DelayLoadDLLs>d2d1.dll;MMDevAPI.DLL;comdlg32.dll;pdh.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <!-- Unified Host -->
+    <ClCompile Include="src\host\host_application.cpp" />
+    <ClCompile Include="src\host\host_window.cpp" />
+    <ClCompile Include="src\host\main.cpp" />
+
+    <!-- Module 1: TranslucentTB -->
+    <ClCompile Include="src\modules\translucent\loadabledll.cpp" />
+    <ClCompile Include="src\modules\translucent\localization.cpp" />
+    <ClCompile Include="src\modules\translucent\taskbar\taskbarattributeworker.cpp" />
+    <ClCompile Include="src\modules\translucent\tray\trayicon.cpp" />
+    <ClCompile Include="src\modules\translucent\uwp\uwp.cpp" />
+    <ClCompile Include="src\modules\translucent\windows\messagewindow.cpp" />
+    <ClCompile Include="src\modules\translucent\windows\window.cpp" />
+    <ClCompile Include="src\modules\translucent\windows\windowclass.cpp" />
+
+    <!-- Module 2: TrafficMonitor -->
+    <ClCompile Include="src\modules\monitor\d2d_renderer.cpp" />
+    <ClCompile Include="src\modules\monitor\history_traffic_store.cpp" />
+    <ClCompile Include="src\modules\monitor\history_traffic_window.cpp" />
+    <ClCompile Include="src\modules\monitor\monitor_engine.cpp" />
+    <ClCompile Include="src\modules\monitor\pdh_query.cpp" />
+    <ClCompile Include="src\modules\monitor\taskbar_monitor.cpp" />
+
+    <!-- Module 3: TaskbarLyrics -->
+    <ClCompile Include="src\modules\lyrics\lyrics_module.cpp" />
+    <ClCompile Include="src\modules\lyrics\graphics\bitmap_renderer.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\graphics\color_contrast.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\graphics\pixel_luminance.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\logging\runtime_logger.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\cover_provider.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\lrc_parser.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\lyric_http.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\lyric_matching.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\lyric_provider.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\qrc_decoder.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\qrc_des.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\simulated_karaoke.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\sources\kugou_lyric_source.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\sources\lrclib_lyric_source.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\sources\netease_lyric_source.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\sources\qq_lyric_source.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\sources\soda_lyric_source.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\lyric\word_timing.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\audio_spectrum.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\kugou_timeline_runner.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\playback_controller.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\player_source.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\smtc\kugou_smtc_adapter.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\smtc\netease_smtc_adapter.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\smtc\qq_music_smtc_adapter.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\smtc\sampled_smtc_adapter.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\smtc\smtc_common.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\smtc_host.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\smtc_monitor.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\media\track_identity.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\settings\app_settings.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\settings\settings_store.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\app_icon.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\manual_search_dialog.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\settings_dialog.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\color_transition.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\cover_image.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\karaoke_timeline.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\karaoke_tracker.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\paused_content.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\placement.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\placement_probe.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\platform.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\text_scroll.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar\window_attachment.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\taskbar_host.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\ui\ui_dispatcher.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\util\background_threads.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\util\base64.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\util\dominant_color.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+    <ClCompile Include="src\modules\lyrics\util\text_encoding.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="resources\ids.h" />
+    <ClInclude Include="src\host\autostart.hpp" />
+    <ClInclude Include="src\host\host_application.hpp" />
+    <ClInclude Include="src\host\host_window.hpp" />
+    <ClInclude Include="src\modules\lyrics\lyrics_module.hpp" />
+    <ClInclude Include="src\modules\monitor\config.hpp" />
+    <ClInclude Include="src\modules\monitor\d2d_renderer.hpp" />
+    <ClInclude Include="src\modules\monitor\format.hpp" />
+    <ClInclude Include="src\modules\monitor\history_traffic_store.hpp" />
+    <ClInclude Include="src\modules\monitor\history_traffic_window.hpp" />
+    <ClInclude Include="src\modules\monitor\monitor_engine.hpp" />
+    <ClInclude Include="src\modules\monitor\pdh_query.hpp" />
+    <ClInclude Include="src\modules\monitor\taskbar_monitor.hpp" />
+    <ClInclude Include="src\modules\translucent\dynamicloader.hpp" />
+    <ClInclude Include="src\modules\translucent\loadabledll.hpp" />
+    <ClInclude Include="src\modules\translucent\localization.hpp" />
+    <ClInclude Include="src\modules\translucent\taskbar\taskbarattributeworker.hpp" />
+    <ClInclude Include="src\modules\translucent\tray\trayicon.hpp" />
+    <ClInclude Include="src\modules\translucent\uwp\uwp.hpp" />
+    <ClInclude Include="src\modules\translucent\windows\messagewindow.hpp" />
+    <ClInclude Include="src\modules\translucent\windows\window.hpp" />
+    <ClInclude Include="src\modules\translucent\windows\windowclass.hpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="resources\language\Zeno.en-US.rc2" />
+    <ResourceCompile Include="resources\language\Zeno.zh-CN.rc2" />
+    <ResourceCompile Include="resources\Zeno.rc2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ExplorerHooks\ExplorerHooks.vcxproj">
+      <Project>{d0004e78-f00b-4943-b77e-9a278f8ba399}</Project>
+      <DeploymentContent>true</DeploymentContent>
+    </ProjectReference>
+    <ProjectReference Include="..\ExplorerTAP\ExplorerTAP.vcxproj">
+      <Project>{e759084f-6445-400d-8f43-a64a6e276659}</Project>
+      <DeploymentContent>true</DeploymentContent>
+    </ProjectReference>
+    <ProjectReference Include="..\KugouTimelinePlugin\KugouTimelinePlugin.vcxproj">
+      <Project>{b41c8e7a-3d29-4f05-9e12-6c5a21b8d4e3}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+    <ProjectReference Include="..\ProgramLog\ProgramLog.vcxproj">
+      <Project>{62cd9de0-af10-40f0-b72c-7a7b5bbba3c7}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\WindowsUdk\WindowsUdk.vcxproj">
+      <Project>{55ed608b-b142-43a8-b42f-bbf292a61cbd}</Project>
+      <DeploymentContent>false</DeploymentContent>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+      <Private>false</Private>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Manifest Include="resources\Zeno.manifest" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="resources\Zeno.black.ico" />
+    <Image Include="resources\Zeno.ico" />
+    <Image Include="resources\Zeno.white.ico" />
+    <Image Include="resources\lyrics_dark.ico" />
+    <Image Include="resources\lyrics_light.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="vcpkg.json" />
+    <None Include="vcpkg-configuration.json" />
+  </ItemGroup>
+  <Import Project="..\Common\NuGetPackages.targets" />
+</Project>

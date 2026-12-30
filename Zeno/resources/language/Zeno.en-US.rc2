@@ -1,0 +1,14 @@
+#pragma code_page(65001)
+#include <winnt.h>
+#include "appinfo.hpp"
+#include "../ids.h"
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+BEGIN
+    IDS_ALREADY_RUNNING             APP_DISPLAY_NAME " is already running!"
+    IDS_RESTART_REQUIRED            APP_DISPLAY_NAME " was updated, please restart Windows Explorer or reboot your computer to apply the update."
+    IDS_EXPLORER_RESTARTED_TOO_MUCH "Windows Explorer restarted twice in the last 30 seconds! " APP_DISPLAY_NAME " will now exit to avoid instability."
+    IDS_EXIT                        "Exit"
+END

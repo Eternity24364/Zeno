@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "zeno",
+  "version-string": "1.0.0",
+  "dependencies": [
+    "member-thunk",
+    "spdlog",
+    "wil",
+    {
+      "name": "curl",
+      "default-features": false,
+      "features": [
+        "ssl"
+      ]
+    },
+    "nlohmann-json",
+    "zlib"
+  ]
+}

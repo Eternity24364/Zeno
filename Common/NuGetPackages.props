@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <_ZenoNuGetLocal>$(SolutionDir)packages\</_ZenoNuGetLocal>
+    <_ZenoNuGetGlobal>$(UserProfile)\.nuget\packages\</_ZenoNuGetGlobal>
+
+    <_SdkCppX64Props Condition="Exists('$(_ZenoNuGetLocal)Microsoft.Windows.SDK.CPP.x64.10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.x64.props')">$(_ZenoNuGetLocal)Microsoft.Windows.SDK.CPP.x64.10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.x64.props</_SdkCppX64Props>
+    <_SdkCppX64Props Condition="'$(_SdkCppX64Props)'=='' and Exists('$(_ZenoNuGetGlobal)microsoft.windows.sdk.cpp.x64\10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.x64.props')">$(_ZenoNuGetGlobal)microsoft.windows.sdk.cpp.x64\10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.x64.props</_SdkCppX64Props>
+
+    <_SdkCppArm64Props Condition="Exists('$(_ZenoNuGetLocal)Microsoft.Windows.SDK.CPP.arm64.10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.arm64.props')">$(_ZenoNuGetLocal)Microsoft.Windows.SDK.CPP.arm64.10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.arm64.props</_SdkCppArm64Props>
+    <_SdkCppArm64Props Condition="'$(_SdkCppArm64Props)'=='' and Exists('$(_ZenoNuGetGlobal)microsoft.windows.sdk.cpp.arm64\10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.arm64.props')">$(_ZenoNuGetGlobal)microsoft.windows.sdk.cpp.arm64\10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.arm64.props</_SdkCppArm64Props>
+
+    <_SdkCppProps Condition="Exists('$(_ZenoNuGetLocal)Microsoft.Windows.SDK.CPP.10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.props')">$(_ZenoNuGetLocal)Microsoft.Windows.SDK.CPP.10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.props</_SdkCppProps>
+    <_SdkCppProps Condition="'$(_SdkCppProps)'=='' and Exists('$(_ZenoNuGetGlobal)microsoft.windows.sdk.cpp\10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.props')">$(_ZenoNuGetGlobal)microsoft.windows.sdk.cpp\10.0.26100.7463\build\native\Microsoft.Windows.SDK.cpp.props</_SdkCppProps>
+
+    <_SdkBuildToolsProps Condition="Exists('$(_ZenoNuGetLocal)Microsoft.Windows.SDK.BuildTools.10.0.26100.7463\build\Microsoft.Windows.SDK.BuildTools.props')">$(_ZenoNuGetLocal)Microsoft.Windows.SDK.BuildTools.10.0.26100.7463\build\Microsoft.Windows.SDK.BuildTools.props</_SdkBuildToolsProps>
+    <_SdkBuildToolsProps Condition="'$(_SdkBuildToolsProps)'=='' and Exists('$(_ZenoNuGetGlobal)microsoft.windows.sdk.buildtools\10.0.26100.7463\build\Microsoft.Windows.SDK.BuildTools.props')">$(_ZenoNuGetGlobal)microsoft.windows.sdk.buildtools\10.0.26100.7463\build\Microsoft.Windows.SDK.BuildTools.props</_SdkBuildToolsProps>
+
+    <_CppWinRTProps Condition="Exists('$(_ZenoNuGetLocal)Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.props')">$(_ZenoNuGetLocal)Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.props</_CppWinRTProps>
+    <_CppWinRTProps Condition="'$(_CppWinRTProps)'=='' and Exists('$(_ZenoNuGetGlobal)microsoft.windows.cppwinrt\2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.props')">$(_ZenoNuGetGlobal)microsoft.windows.cppwinrt\2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.props</_CppWinRTProps>
+  </PropertyGroup>
+
+  <Import Project="$(_SdkCppX64Props)" Condition="'$(_SdkCppX64Props)'!=''" />
+  <Import Project="$(_SdkCppArm64Props)" Condition="'$(_SdkCppArm64Props)'!=''" />
+  <Import Project="$(_SdkCppProps)" Condition="'$(_SdkCppProps)'!=''" />
+  <Import Project="$(_SdkBuildToolsProps)" Condition="'$(_SdkBuildToolsProps)'!=''" />
+  <Import Project="$(_CppWinRTProps)" Condition="'$(ZenoUseCppWinRT)'!='false' and '$(_CppWinRTProps)'!=''" />
+</Project>

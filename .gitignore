@@ -1,0 +1,62 @@
+# Build outputs & Visual Studio intermediates
+x64/
+ARM64/
+Win32/
+Debug/
+Release/
+obj/
+dist/
+packages/
+.vs/
+**/x64/
+**/ARM64/
+**/Debug/
+**/Release/
+**/obj/
+**/Generated Files/
+**/*.obj
+**/*.tlog
+**/*.pdb
+**/*.lib
+**/*.exp
+**/*.ilk
+**/*.pch
+**/*.idb
+**/*.ipdb
+**/*.iobj
+**/*.lastbuildstate
+**/*.recipe
+**/*.winmd
+**/*.user
+**/*.suo
+**/*.opensdf
+**/*.sdf
+**/*.db
+**/*.opendb
+**/*.VC.db
+
+# Local vcpkg caches & installed trees
+.vcpkg-cache/
+vcpkg_installed/
+vcpkg_installed_md/
+vcpkg_installed_static/
+
+# Signing keys & packaged installers
+*.pfx
+*.p12
+*.snk
+*.cer
+*.msix
+*.msixbundle
+*.appx
+
+# Runtime & user personal data
+logs/
+*.log
+history_traffic.dat
+history_traffic.dat.bak
+TrafficMonitorLite.ini
+settings.json
+manual_lyrics/
+covers/
+*.tmp
