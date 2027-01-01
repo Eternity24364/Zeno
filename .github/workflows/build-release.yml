@@ -82,7 +82,7 @@ jobs:
           $mdLibDir = Join-Path $PWD 'vcpkg_installed_md\x64-windows-static-md\lib'
           Write-Host "vcpkg md libs: $((Get-ChildItem $mdLibDir -Filter '*.lib' | Select-Object -ExpandProperty Name) -join ', ')"
           if (-not (Test-Path (Join-Path $mdLibDir 'zs.lib'))) {
-              foreach ($cand in @('zlibstatic.lib', 'zlib.lib', 'z.lib')) {
+              foreach ($cand in @('libzs.lib', 'zlibstatic.lib', 'zlib.lib', 'z.lib')) {
                   $candPath = Join-Path $mdLibDir $cand
                   if (Test-Path $candPath) {
                       Copy-Item $candPath (Join-Path $mdLibDir 'zs.lib') -Force
