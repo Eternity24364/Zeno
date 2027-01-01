@@ -21,14 +21,15 @@
 
 ### 方式一：便携版（推荐，免安装）
 
-1. 从 Releases 下载 `Zeno-1.0.0.0-portable-x64.zip` 并解压到任意本地目录。
+1. 从 Releases 下载 `Zeno-1.0.1.0-portable-x64.zip` 并解压到任意本地目录。
 2. 运行 `Zeno.exe` 即可（便携目录保持 `Zeno.exe`、`ExplorerTAP.dll`、`ExplorerHooks.dll`、`plugins\kugou-timeline.exe` 同级结构）。
+3. 需彻底清理时，直接运行同目录的 `Uninstall.exe`（支持静默参数 `/S`），将自动清理进程、Explorer 注入缓存、配置、日志、注册表、快捷方式并自删除。
 
 ### 方式二：MSIX 安装包
 
-1. 从 Releases 下载 `Zeno-1.0.0.0-x64.msix` 与配套公钥证书 `Zeno-SelfSign.cer`。
+1. 从 Releases 下载 `Zeno-1.0.1.0-x64.msix` 与配套公钥证书 `Zeno-SelfSign.cer`。
 2. 首次安装前右键 `Zeno-SelfSign.cer` → **安装证书** → **本地计算机** → **将所有的证书都放入下列存储** → 选择 **受信任的根证书颁发机构**（或 **受信任人**）。
-3. 双击 `Zeno-1.0.0.0-x64.msix` 即可完成安装（支持开始菜单入口、系统原生启动项管理与一键干净卸载）。
+3. 双击 `Zeno-1.0.1.0-x64.msix` 即可完成安装（支持开始菜单入口、系统原生启动项管理，并内置开始菜单「卸载 Zeno」彻底无残留卸载入口，可连同歌词缓存与自签名证书一并清除）。
 
 ### 数据与日志位置
 
