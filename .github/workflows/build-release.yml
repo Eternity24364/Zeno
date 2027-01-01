@@ -103,10 +103,29 @@ jobs:
           & $msbuild ZenoUninstaller\ZenoUninstaller.vcxproj /m /t:Build /p:Configuration=Release /p:Platform=x64 @extraProps /v:m /nologo
           if ($LASTEXITCODE -ne 0) { throw "ZenoUninstaller build failed ($LASTEXITCODE)" }
 
-      - name: Package Portable ZIP & Self-Signed MSIX
+      - name: Package Portable ZIP & Signed MSIX
+        env:
+          MSIX_CERT_PFX_BASE64: ${{ secrets.MSIX_CERT_PFX_BASE64 }}
+          MSIX_CERT_PASSWORD: ${{ secrets.MSIX_CERT_PASSWORD }}
         shell: pwsh
         run: |
-          powershell -ExecutionPolicy Bypass -File scripts/publish.ps1 -SkipBuild -IncludeMsix -SelfSign
+          if (-not [string]::IsNullOrWhiteSpace($env:MSIX_CERT_PFX_BASE64)) {
+              Write-Host 'Using persistent MSIX signing certificate from GitHub Actions Secrets.'
+              $pfxPath = Join-Path $env:RUNNER_TEMP ("zeno-cert-" + [guid]::NewGuid() + ".pfx")
+              try {
+                  $pfxBytes = [Convert]::FromBase64String(($env:MSIX_CERT_PFX_BASE64 -replace '\s+', ''))
+                  [System.IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
+                  powershell -ExecutionPolicy Bypass -File scripts/publish.ps1 -SkipBuild -IncludeMsix -SignCertPfx $pfxPath -SignCertPassword $env:MSIX_CERT_PASSWORD
+                  if ($LASTEXITCODE -ne 0) { throw "publish.ps1 failed ($LASTEXITCODE)" }
+              }
+              finally {
+                  Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+              }
+          } else {
+              Write-Host 'MSIX_CERT_PFX_BASE64 secret not set; falling back to ephemeral self-signed certificate.'
+              powershell -ExecutionPolicy Bypass -File scripts/publish.ps1 -SkipBuild -IncludeMsix -SelfSign
+              if ($LASTEXITCODE -ne 0) { throw "publish.ps1 failed ($LASTEXITCODE)" }
+          }
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

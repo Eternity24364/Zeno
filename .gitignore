@@ -42,6 +42,7 @@ vcpkg_installed_md/
 vcpkg_installed_static/
 
 # Signing keys & packaged installers
+cert-local/
 *.pfx
 *.p12
 *.snk
