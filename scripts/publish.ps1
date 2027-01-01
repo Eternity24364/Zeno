@@ -197,6 +197,20 @@ if ($IncludeMsix) {
             $signArgs += $msixOut
             & $signtool @signArgs
             if ($LASTEXITCODE -ne 0) { throw "signtool failed ($LASTEXITCODE)" }
+
+            # Also export the matching public certificate so first-time MSIX users can trust it
+            $cerOut = Join-Path $outDir 'Zeno-SelfSign.cer'
+            $pubCert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2(
+                $SignCertPfx,
+                $SignCertPassword,
+                [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
+            )
+            try {
+                [System.IO.File]::WriteAllBytes($cerOut, $pubCert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+            }
+            finally {
+                $pubCert.Dispose()
+            }
         }
         elseif ($SelfSign) {
             $signtool = Find-SdkTool 'signtool.exe'
