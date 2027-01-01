@@ -33,9 +33,9 @@ jobs:
         run: |
           nuget restore WindowsUdk/packages.config -PackagesDirectory packages
 
-      - name: Cache vcpkg installed dependencies
+      - name: Restore vcpkg cache
         id: vcpkg-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             vcpkg_installed_md
@@ -53,6 +53,15 @@ jobs:
           & $vcpkg install --x-manifest-root=ExplorerTAP --triplet=x64-windows-static --x-install-root=vcpkg_installed_static
           if ($LASTEXITCODE -ne 0) { throw "vcpkg install (static) failed" }
 
+      - name: Save vcpkg cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            vcpkg_installed_md
+            vcpkg_installed_static
+          key: vcpkg-x64-${{ hashFiles('Zeno/vcpkg.json', 'ExplorerTAP/vcpkg.json', 'vcpkg/ports/**') }}
+
       - name: Build Zeno & ZenoUninstaller (Release | x64)
         shell: pwsh
         run: |
@@ -69,10 +78,18 @@ jobs:
               $extraProps += '/p:SpectreMitigation=false'
           }
 
-          # Normalize zlib static lib filename if vcpkg installed zlib.lib instead of zs.lib
+          # Normalize zlib static lib filename across vcpkg versions (zlib.lib / zlibstatic.lib / z.lib -> zs.lib)
           $mdLibDir = Join-Path $PWD 'vcpkg_installed_md\x64-windows-static-md\lib'
-          if ((Test-Path (Join-Path $mdLibDir 'zlib.lib')) -and -not (Test-Path (Join-Path $mdLibDir 'zs.lib'))) {
-              Copy-Item (Join-Path $mdLibDir 'zlib.lib') (Join-Path $mdLibDir 'zs.lib') -Force
+          Write-Host "vcpkg md libs: $((Get-ChildItem $mdLibDir -Filter '*.lib' | Select-Object -ExpandProperty Name) -join ', ')"
+          if (-not (Test-Path (Join-Path $mdLibDir 'zs.lib'))) {
+              foreach ($cand in @('zlibstatic.lib', 'zlib.lib', 'z.lib')) {
+                  $candPath = Join-Path $mdLibDir $cand
+                  if (Test-Path $candPath) {
+                      Copy-Item $candPath (Join-Path $mdLibDir 'zs.lib') -Force
+                      Write-Host "Mapped $cand -> zs.lib"
+                      break
+                  }
+              }
           }
 
           # Ensure $(SolutionDir) points to repo root when building .vcxproj files directly
