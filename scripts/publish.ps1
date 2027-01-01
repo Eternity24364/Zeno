@@ -57,6 +57,7 @@ function Find-SdkTool([string]$toolName) {
 
 if (-not $SkipBuild) {
     $msbuild = Find-MSBuild
+    $env:SolutionDir = "$($root.TrimEnd('\'))\"
     Write-Host "Building Zeno ($Configuration|$Platform)..."
     $project = Join-Path $root 'Zeno\Zeno.vcxproj'
     & $msbuild $project /m /t:Build /p:Configuration=$Configuration /p:Platform=$Platform /v:m /nologo

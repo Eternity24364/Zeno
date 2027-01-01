@@ -75,6 +75,9 @@ jobs:
               Copy-Item (Join-Path $mdLibDir 'zlib.lib') (Join-Path $mdLibDir 'zs.lib') -Force
           }
 
+          # Ensure $(SolutionDir) points to repo root when building .vcxproj files directly
+          $env:SolutionDir = "$($PWD.Path.TrimEnd('\'))\"
+
           Write-Host 'Building Zeno (Release|x64)...'
           & $msbuild Zeno\Zeno.vcxproj /m /t:Build /p:Configuration=Release /p:Platform=x64 @extraProps /v:m /nologo
           if ($LASTEXITCODE -ne 0) { throw "Zeno build failed ($LASTEXITCODE)" }
