@@ -61,6 +61,13 @@ if (-not $SkipBuild) {
     $project = Join-Path $root 'Zeno\Zeno.vcxproj'
     & $msbuild $project /m /t:Build /p:Configuration=$Configuration /p:Platform=$Platform /v:m /nologo
     if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
+
+    $uninstallerProj = Join-Path $root 'ZenoUninstaller\ZenoUninstaller.vcxproj'
+    if (Test-Path $uninstallerProj) {
+        Write-Host "Building ZenoUninstaller ($Configuration|$Platform)..."
+        & $msbuild $uninstallerProj /m /t:Build /p:Configuration=$Configuration /p:Platform=$Platform /v:m /nologo
+        if ($LASTEXITCODE -ne 0) { throw "Uninstaller build failed with exit code $LASTEXITCODE" }
+    }
 }
 
 $outDir = if ([System.IO.Path]::IsPathRooted($OutputDir)) {
@@ -80,6 +87,10 @@ try {
         $src = Join-Path $binDir $file
         if (-not (Test-Path $src)) { throw "Missing build output: $src" }
         Copy-Item $src (Join-Path $staging $file) -Force
+    }
+    $uninstallerExe = Join-Path $binDir 'Uninstall.exe'
+    if (Test-Path $uninstallerExe) {
+        Copy-Item $uninstallerExe (Join-Path $staging 'Uninstall.exe') -Force
     }
     $kugouPlugin = Join-Path $binDir 'plugins\kugou-timeline.exe'
     if (Test-Path $kugouPlugin) {
@@ -117,6 +128,9 @@ if ($IncludeMsix) {
             if (-not (Test-Path $src)) { throw "Missing build output: $src" }
             Copy-Item $src (Join-Path $msixStage $file) -Force
         }
+        $uninstallerExe = Join-Path $binDir 'Uninstall.exe'
+        if (-not (Test-Path $uninstallerExe)) { throw "Missing build output: $uninstallerExe" }
+        Copy-Item $uninstallerExe (Join-Path $msixStage 'Uninstall.exe') -Force
         $kugouPlugin = Join-Path $binDir 'plugins\kugou-timeline.exe'
         if (Test-Path $kugouPlugin) {
             New-Item -ItemType Directory -Force (Join-Path $msixStage 'plugins') | Out-Null

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ZenoUseCppWinRT>false</ZenoUseCppWinRT>
+  </PropertyGroup>
+  <Import Project="..\Common\NuGetPackages.props" />
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7A4E2F91-5C18-4D63-9B2E-3F81A0C64D12}</ProjectGuid>
+    <ConfigurationType>Application</ConfigurationType>
+    <GenerateManifest>true</GenerateManifest>
+    <RootNamespace>ZenoUninstaller</RootNamespace>
+    <TargetName>Uninstall</TargetName>
+    <VcpkgEnabled>false</VcpkgEnabled>
+  </PropertyGroup>
+  <Import Project="..\Common\CppProject.props" />
+  <PropertyGroup>
+    <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Label="Globals">
+    <ClCompile>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(ProjectDir);$(SolutionDir)Common</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>UNICODE;_UNICODE;_WIN32_WINNT=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <AdditionalDependencies>kernel32.lib;user32.lib;advapi32.lib;shell32.lib;ole32.lib;uuid.lib;comctl32.lib;crypt32.lib</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <Optimization>MinSpace</Optimization>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="uninstall_main.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="uninstall.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Manifest Include="uninstall.manifest" />
+  </ItemGroup>
+  <Import Project="..\Common\NuGetPackages.targets" />
+</Project>

@@ -1,0 +1,114 @@
+name: Build & Package Zeno (Windows x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish/update GitHub Release with built artifacts'
+        type: boolean
+        default: false
+      release_tag:
+        description: 'Release tag when publish_release is true (e.g. v1.0.0.0)'
+        type: string
+        default: 'v1.0.0.0'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore NuGet SDK & CppWinRT packages
+        shell: pwsh
+        run: |
+          nuget restore WindowsUdk/packages.config -PackagesDirectory packages
+
+      - name: Cache vcpkg installed dependencies
+        id: vcpkg-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            vcpkg_installed_md
+            vcpkg_installed_static
+          key: vcpkg-x64-${{ hashFiles('Zeno/vcpkg.json', 'ExplorerTAP/vcpkg.json', 'vcpkg/ports/**') }}
+
+      - name: Install vcpkg dependencies
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $vcpkg = Join-Path $env:VCPKG_INSTALLATION_ROOT 'vcpkg.exe'
+          if (-not (Test-Path $vcpkg)) { $vcpkg = 'vcpkg' }
+          & $vcpkg install --x-manifest-root=Zeno --triplet=x64-windows-static-md --x-install-root=vcpkg_installed_md
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install (md) failed" }
+          & $vcpkg install --x-manifest-root=ExplorerTAP --triplet=x64-windows-static --x-install-root=vcpkg_installed_static
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install (static) failed" }
+
+      - name: Build Zeno & ZenoUninstaller (Release | x64)
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -requires Microsoft.Component.MSBuild -property installationPath
+          $msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw 'MSBuild.exe not found' }
+
+          # Check if Spectre-mitigated VC++ libraries are installed on this runner
+          $hasSpectre = [bool](Get-ChildItem -Path (Join-Path $vsPath 'VC\Tools\MSVC') -Recurse -Directory -Filter 'spectre' -ErrorAction SilentlyContinue | Select-Object -First 1)
+          $extraProps = @()
+          if (-not $hasSpectre) {
+              Write-Host 'Spectre libraries not installed on runner; building with SpectreMitigation=false'
+              $extraProps += '/p:SpectreMitigation=false'
+          }
+
+          # Normalize zlib static lib filename if vcpkg installed zlib.lib instead of zs.lib
+          $mdLibDir = Join-Path $PWD 'vcpkg_installed_md\x64-windows-static-md\lib'
+          if ((Test-Path (Join-Path $mdLibDir 'zlib.lib')) -and -not (Test-Path (Join-Path $mdLibDir 'zs.lib'))) {
+              Copy-Item (Join-Path $mdLibDir 'zlib.lib') (Join-Path $mdLibDir 'zs.lib') -Force
+          }
+
+          Write-Host 'Building Zeno (Release|x64)...'
+          & $msbuild Zeno\Zeno.vcxproj /m /t:Build /p:Configuration=Release /p:Platform=x64 @extraProps /v:m /nologo
+          if ($LASTEXITCODE -ne 0) { throw "Zeno build failed ($LASTEXITCODE)" }
+
+          Write-Host 'Building ZenoUninstaller (Release|x64)...'
+          & $msbuild ZenoUninstaller\ZenoUninstaller.vcxproj /m /t:Build /p:Configuration=Release /p:Platform=x64 @extraProps /v:m /nologo
+          if ($LASTEXITCODE -ne 0) { throw "ZenoUninstaller build failed ($LASTEXITCODE)" }
+
+      - name: Package Portable ZIP & Self-Signed MSIX
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/publish.ps1 -SkipBuild -IncludeMsix -SelfSign
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zeno-x64-dist
+          path: dist/*
+
+      - name: Publish Release assets
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') {
+              $env:GITHUB_REF -replace '^refs/tags/', ''
+          } else {
+              '${{ inputs.release_tag }}'
+          }
+          $exists = $true
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) { $exists = $false }
+
+          $files = Get-ChildItem dist -File | ForEach-Object { $_.FullName }
+          if ($exists) {
+              gh release upload $tag @files --clobber
+          } else {
+              gh release create $tag @files --title "Zeno $tag" --generate-notes
+          }
