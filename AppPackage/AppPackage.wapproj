@@ -77,6 +77,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Zeno\Zeno.vcxproj" />
+    <ProjectReference Include="..\ZenoUninstaller\ZenoUninstaller.vcxproj" />
   </ItemGroup>
   <ItemGroup>
     <SDKReference Include="Microsoft.VCLibs, Version=14.0" />

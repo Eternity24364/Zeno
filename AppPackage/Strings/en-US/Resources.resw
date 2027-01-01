@@ -123,4 +123,10 @@
   <data name="PublisherDisplayName" xml:space="preserve">
     <value>Zeno</value>
   </data>
+  <data name="UninstallDisplayName" xml:space="preserve">
+    <value>Uninstall Zeno</value>
+  </data>
+  <data name="UninstallDescription" xml:space="preserve">
+    <value>Completely uninstall Zeno and remove all data and certificates</value>
+  </data>
 </root>

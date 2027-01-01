@@ -13,4 +13,5 @@
   <Project Path="ProgramLog/ProgramLog.vcxproj" Id="62cd9de0-af10-40f0-b72c-7a7b5bbba3c7" />
   <Project Path="WindowsUdk/WindowsUdk.vcxproj" Id="55ed608b-b142-43a8-b42f-bbf292a61cbd" />
   <Project Path="Zeno/Zeno.vcxproj" Id="59f844aa-8d3c-431c-b8cc-57682915f551" />
+  <Project Path="ZenoUninstaller/ZenoUninstaller.vcxproj" Id="7a4e2f91-5c18-4d63-9b2e-3f81a0c64d12" />
 </Solution>

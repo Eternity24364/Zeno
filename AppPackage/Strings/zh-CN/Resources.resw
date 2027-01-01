@@ -123,4 +123,10 @@
   <data name="PublisherDisplayName" xml:space="preserve">
     <value>Zeno</value>
   </data>
+  <data name="UninstallDisplayName" xml:space="preserve">
+    <value>卸载 Zeno</value>
+  </data>
+  <data name="UninstallDescription" xml:space="preserve">
+    <value>彻底卸载 Zeno 及其所有配置、缓存与自签名证书</value>
+  </data>
 </root>
