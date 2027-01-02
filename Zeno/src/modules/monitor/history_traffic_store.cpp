@@ -37,6 +37,61 @@ namespace tm_lite
             DWORD attr = GetFileAttributesW(path.c_str());
             return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
         }
+
+        bool WriteFileAtomic(const std::wstring& targetPath, const std::string& content)
+        {
+            if (targetPath.empty())
+                return false;
+
+            const std::wstring tempPath = targetPath + L".tmp";
+            HANDLE hFile = CreateFileW(
+                tempPath.c_str(),
+                GENERIC_WRITE,
+                0,
+                nullptr,
+                CREATE_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL,
+                nullptr);
+            if (hFile == INVALID_HANDLE_VALUE)
+                return false;
+
+            bool writeOk = true;
+            const char* ptr = content.data();
+            size_t remaining = content.size();
+            while (remaining > 0)
+            {
+                const DWORD chunk = static_cast<DWORD>(std::min<size_t>(remaining, 1u << 20));
+                DWORD written = 0;
+                if (!WriteFile(hFile, ptr, chunk, &written, nullptr) || written == 0)
+                {
+                    writeOk = false;
+                    break;
+                }
+                ptr += written;
+                remaining -= written;
+            }
+
+            if (writeOk && !FlushFileBuffers(hFile))
+                writeOk = false;
+
+            CloseHandle(hFile);
+
+            if (!writeOk)
+            {
+                DeleteFileW(tempPath.c_str());
+                return false;
+            }
+
+            if (!MoveFileExW(
+                    tempPath.c_str(),
+                    targetPath.c_str(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            {
+                DeleteFileW(tempPath.c_str());
+                return false;
+            }
+            return true;
+        }
     }
 
     int HistoryDate::DayOfWeek() const
@@ -99,21 +154,23 @@ namespace tm_lite
         return m_today.year == st.wYear && m_today.month == st.wMonth && m_today.day == st.wDay;
     }
 
-    void HistoryTrafficStore::WriteRecord(std::ofstream& file, const HistoryTrafficRecord& rec)
+    void HistoryTrafficStore::AppendRecord(std::string& out, const HistoryTrafficRecord& rec)
     {
         char buf[64]{};
+        int len = 0;
         if (rec.mixed)
         {
-            sprintf_s(buf, "%.4d/%.2d/%.2d %llu", rec.year, rec.month, rec.day,
+            len = sprintf_s(buf, "%.4d/%.2d/%.2d %llu\r\n", rec.year, rec.month, rec.day,
                 static_cast<unsigned long long>(rec.down_kBytes));
         }
         else
         {
-            sprintf_s(buf, "%.4d/%.2d/%.2d %llu/%llu", rec.year, rec.month, rec.day,
+            len = sprintf_s(buf, "%.4d/%.2d/%.2d %llu/%llu\r\n", rec.year, rec.month, rec.day,
                 static_cast<unsigned long long>(rec.up_kBytes),
                 static_cast<unsigned long long>(rec.down_kBytes));
         }
-        file << buf << "\n";
+        if (len > 0)
+            out.append(buf, static_cast<size_t>(len));
     }
 
     size_t HistoryTrafficStore::ReadDeclaredLineCount(const std::wstring& path)
@@ -357,62 +414,20 @@ namespace tm_lite
         return dateRolledOver;
     }
 
-    void HistoryTrafficStore::SaveFull() const
+    bool HistoryTrafficStore::SaveFull() const
     {
-        std::ofstream file(m_filePath, std::ios::trunc);
-        if (!file.is_open())
-            return;
-
         const size_t totalSize = 1 + m_history.size();
-        file << "lines: \"" << totalSize << "\"\n";
-        WriteRecord(file, m_today);
+        std::string content;
+        content.reserve(32 + totalSize * 32);
+        content += "lines: \"";
+        content += std::to_string(totalSize);
+        content += "\"\r\n";
+        AppendRecord(content, m_today);
         for (const auto& rec : m_history)
         {
-            WriteRecord(file, rec);
+            AppendRecord(content, rec);
         }
-    }
-
-    void HistoryTrafficStore::SaveTodayOnly() const
-    {
-        if (!IsTodayCurrent() || !FileExists(m_filePath))
-        {
-            SaveFull();
-            return;
-        }
-
-        std::vector<std::string> remainingLines;
-        {
-            std::ifstream inFile(m_filePath);
-            if (!inFile.is_open())
-            {
-                SaveFull();
-                return;
-            }
-            std::string line;
-            int lineNum = 0;
-            while (std::getline(inFile, line))
-            {
-                ++lineNum;
-                if (lineNum > 2)
-                {
-                    if (!line.empty() && line.back() == '\r')
-                        line.pop_back();
-                    remainingLines.push_back(std::move(line));
-                }
-            }
-        }
-
-        std::ofstream outFile(m_filePath, std::ios::trunc);
-        if (!outFile.is_open())
-            return;
-
-        const size_t totalSize = 1 + m_history.size();
-        outFile << "lines: \"" << totalSize << "\"\n";
-        WriteRecord(outFile, m_today);
-        for (const auto& line : remainingLines)
-        {
-            outFile << line << "\n";
-        }
+        return WriteFileAtomic(m_filePath, content);
     }
 
     void HistoryTrafficStore::BackupFile() const
@@ -420,7 +435,17 @@ namespace tm_lite
         if (!FileExists(m_filePath))
             return;
         const std::wstring backupPath = m_filePath + L".bak";
-        CopyFileW(m_filePath.c_str(), backupPath.c_str(), FALSE);
+        const std::wstring tempBackupPath = backupPath + L".tmp";
+        if (CopyFileW(m_filePath.c_str(), tempBackupPath.c_str(), FALSE))
+        {
+            if (!MoveFileExW(
+                    tempBackupPath.c_str(),
+                    backupPath.c_str(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            {
+                DeleteFileW(tempBackupPath.c_str());
+            }
+        }
     }
 
     std::vector<HistoryTrafficRecord> HistoryTrafficStore::GetAllRecords() const

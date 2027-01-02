@@ -57,7 +57,7 @@ namespace tm_lite
         std::wstring double_click_exe;
         bool auto_select_adapter{ true };
         bool select_all_adapters{ false };
-        std::string selected_adapter_name;
+        std::wstring selected_adapter_name;
 
         static std::wstring GetExecutableDir();
         static std::wstring GetDefaultDoubleClickExe();
@@ -77,30 +77,6 @@ namespace tm_lite
     inline bool IsSystemLightTaskbarTheme() noexcept
     {
         return zeno::shared::IsSystemTaskbarLight();
-    }
-
-    inline std::wstring Utf8OrAnsiToWide(const std::string& str, UINT codePage = CP_ACP)
-    {
-        if (str.empty())
-            return {};
-        int len = MultiByteToWideChar(codePage, 0, str.data(), static_cast<int>(str.size()), nullptr, 0);
-        if (len <= 0)
-            return {};
-        std::wstring out(static_cast<size_t>(len), L'\0');
-        MultiByteToWideChar(codePage, 0, str.data(), static_cast<int>(str.size()), out.data(), len);
-        return out;
-    }
-
-    inline std::string WideToAnsi(const std::wstring& str, UINT codePage = CP_ACP)
-    {
-        if (str.empty())
-            return {};
-        int len = WideCharToMultiByte(codePage, 0, str.data(), static_cast<int>(str.size()), nullptr, 0, nullptr, nullptr);
-        if (len <= 0)
-            return {};
-        std::string out(static_cast<size_t>(len), '\0');
-        WideCharToMultiByte(codePage, 0, str.data(), static_cast<int>(str.size()), out.data(), len, nullptr, nullptr);
-        return out;
     }
 
     inline std::wstring RuntimeConfig::GetExecutableDir()
@@ -152,7 +128,7 @@ namespace tm_lite
 
         wchar_t nicBuf[512]{};
         GetPrivateProfileStringW(L"connection", L"connection_name", L"", nicBuf, static_cast<DWORD>(std::size(nicBuf)), iniPath.c_str());
-        selected_adapter_name = WideToAnsi(nicBuf);
+        selected_adapter_name = nicBuf;
     }
 
     inline void RuntimeConfig::Save() const
@@ -161,6 +137,6 @@ namespace tm_lite
         WritePrivateProfileStringW(L"app", L"double_click_exe", double_click_exe.c_str(), iniPath.c_str());
         WritePrivateProfileStringW(L"connection", L"auto_select", auto_select_adapter ? L"1" : L"0", iniPath.c_str());
         WritePrivateProfileStringW(L"connection", L"select_all", select_all_adapters ? L"1" : L"0", iniPath.c_str());
-        WritePrivateProfileStringW(L"connection", L"connection_name", Utf8OrAnsiToWide(selected_adapter_name).c_str(), iniPath.c_str());
+        WritePrivateProfileStringW(L"connection", L"connection_name", selected_adapter_name.c_str(), iniPath.c_str());
     }
 }

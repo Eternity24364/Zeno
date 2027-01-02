@@ -868,8 +868,7 @@ namespace tm_lite
                 UINT flags = MF_STRING;
                 if (!cfg.auto_select_adapter && !cfg.select_all_adapters && static_cast<int>(i) == selectedIdx)
                     flags |= MF_CHECKED;
-                std::wstring name = Utf8OrAnsiToWide(adapters[i].description);
-                AppendMenuW(nicMenu, flags, kCmdAdapterBase + static_cast<UINT>(i), name.c_str());
+                AppendMenuW(nicMenu, flags, kCmdAdapterBase + static_cast<UINT>(i), adapters[i].description.c_str());
             }
         }
         AppendMenuW(nicMenu, MF_SEPARATOR, 0, nullptr);
