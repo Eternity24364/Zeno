@@ -2,6 +2,7 @@
 
 #include "app_info.h"
 #include "logging/runtime_logger.h"
+#include "lyric/lyric_http.h"
 #include "lyric/lyric_matching.h"
 #include "lyric/sources/netease_lyric_source.h"
 #include "util/background_threads.h"
@@ -15,7 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
-#include <cstring>
+#include <cwchar>
 #include <cwctype>
 #include <filesystem>
 #include <fstream>
@@ -31,66 +32,16 @@
 
 namespace {
 
-constexpr char kUserAgent[] =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/126.0.0.0 Safari/537.36";
 constexpr char kQqReferer[] = "https://y.qq.com/";
 constexpr char kNeteaseReferer[] = "https://music.163.com/";
+constexpr char kImageAcceptHeader[] =
+    "image/jpeg, image/png, image/bmp, image/gif;q=0.8";
 
 using text_encoding::toUtf8;
 
-size_t curlWrite(char* ptr, size_t size, size_t nmemb, void* userdata) {
-    auto* out = static_cast<std::vector<uint8_t>*>(userdata);
-    size_t total = size * nmemb;
-    size_t oldSize = out->size();
-    out->resize(oldSize + total);
-    std::memcpy(out->data() + oldSize, ptr, total);
-    return total;
-}
-
-// 进程退出标志：CoverProvider 析构前置位，curl 进度回调据此立即中断在途下载，
+// 进程退出标志：CoverProvider 析构前置位，传给 lyric_detail::httpGet 立即中断在途下载，
 // 避免退出时主线程被 join 堵在最长 10s 的超时上
 std::atomic<bool> g_shutdown{false};
-
-int curlXferAbort(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-    return g_shutdown.load() ? 1 : 0; // 返回非 0：curl 以 CURLE_ABORTED_BY_CALLBACK 立即返回
-}
-
-bool httpGet(CURL* curl, const std::string& url, const char* referer,
-             std::vector<uint8_t>& data, long& code, std::string& contentType,
-             const char* userAgent = kUserAgent, bool imageRequest = false) {
-    data.clear();
-    code = 0;
-    contentType.clear();
-    curl_easy_reset(curl);
-    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWrite);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &data);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, userAgent);
-    curl_easy_setopt(curl, CURLOPT_REFERER, referer);
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 5000L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 10000L);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NO_REVOKE);
-    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L); // 进度回调用于退出时立即中断
-    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, curlXferAbort);
-
-    curl_slist* headers = nullptr;
-    if (imageRequest) {
-        headers = curl_slist_append(headers, "Accept: image/jpeg, image/png, image/bmp, image/gif;q=0.8");
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    }
-
-    const CURLcode rc = curl_easy_perform(curl);
-    if (headers)
-        curl_slist_free_all(headers);
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
-    const char* ctype = nullptr;
-    curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &ctype);
-    contentType = ctype ? ctype : "";
-    return rc == CURLE_OK && code == 200 && !data.empty();
-}
 
 bool isWicDecodableImage(const std::vector<uint8_t>& data) {
     if (data.size() < 12)
@@ -158,6 +109,8 @@ bool looksLikeImage(const std::vector<uint8_t>& data) {
 
 constexpr size_t kMinCachedCoverBytes = 64;
 constexpr size_t kMaxCachedCoverBytes = 20 * 1024 * 1024;
+constexpr size_t kMaxCoverCacheFiles = 200;
+constexpr uintmax_t kMaxCoverCacheTotalBytes = 100ull * 1024 * 1024;
 
 uint64_t fnv1a64(const std::string& text) {
     uint64_t hash = 14695981039346656037ull;
@@ -209,6 +162,62 @@ std::shared_ptr<const std::vector<uint8_t>> loadCachedCover(const std::wstring& 
     }
 }
 
+void pruneCoverCacheDir(const std::filesystem::path& dir, const std::filesystem::path& keepPath) {
+    if (dir.empty())
+        return;
+    static std::mutex pruneMutex;
+    std::lock_guard<std::mutex> lock(pruneMutex);
+
+    struct CacheEntryInfo {
+        std::filesystem::path path;
+        uintmax_t size = 0;
+        std::filesystem::file_time_type mtime{};
+    };
+
+    std::error_code ec;
+    std::vector<CacheEntryInfo> files;
+    uintmax_t totalBytes = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(
+             dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+        if (ec)
+            break;
+        std::error_code itemEc;
+        if (!entry.is_regular_file(itemEc) || itemEc)
+            continue;
+        const auto& entryPath = entry.path();
+        if (_wcsicmp(entryPath.extension().c_str(), L".img") != 0)
+            continue;
+        const uintmax_t size = entry.file_size(itemEc);
+        if (itemEc)
+            continue;
+        const auto mtime = entry.last_write_time(itemEc);
+        if (itemEc)
+            continue;
+        totalBytes += size;
+        files.push_back({entryPath, size, mtime});
+    }
+
+    if (files.size() <= kMaxCoverCacheFiles && totalBytes <= kMaxCoverCacheTotalBytes)
+        return;
+
+    std::sort(files.begin(), files.end(), [](const CacheEntryInfo& a, const CacheEntryInfo& b) {
+        return a.mtime < b.mtime;
+    });
+
+    size_t remainingFiles = files.size();
+    for (const auto& file : files) {
+        if (remainingFiles <= kMaxCoverCacheFiles && totalBytes <= kMaxCoverCacheTotalBytes)
+            break;
+        if (!keepPath.empty() && file.path == keepPath)
+            continue;
+        std::error_code rmEc;
+        if (std::filesystem::remove(file.path, rmEc) && !rmEc) {
+            totalBytes = totalBytes >= file.size ? (totalBytes - file.size) : 0;
+            --remainingFiles;
+        }
+    }
+}
+
 void saveCachedCover(const std::wstring& path,
                      const std::shared_ptr<const std::vector<uint8_t>>& cover) {
     if (path.empty() || !cover || cover->size() < kMinCachedCoverBytes ||
@@ -225,44 +234,52 @@ void saveCachedCover(const std::wstring& path,
                 return;
             out.write(reinterpret_cast<const char*>(cover->data()),
                       static_cast<std::streamsize>(cover->size()));
-            if (!out.good())
+            if (!out.good()) {
+                out.close();
+                std::filesystem::remove(tmp, ec);
                 return;
+            }
         }
-        MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (MoveFileExW(tmp.c_str(), target.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            pruneCoverCacheDir(target.parent_path(), target);
+        } else {
+            std::filesystem::remove(tmp, ec);
+        }
     } catch (...) {
     }
 }
 
 std::shared_ptr<const std::vector<uint8_t>> downloadImage(CURL* curl, const std::string& url,
                                                            const char* referer) {
-    std::vector<uint8_t> data;
+    std::string body;
     long code = 0;
     std::string contentType;
+    std::vector<uint8_t> data;
     bool ok = false;
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        if (attempt > 0) {
-            if (g_shutdown.load())
-                return nullptr;
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        }
-        ok = httpGet(curl, url, referer, data, code, contentType, kUserAgent, true) &&
-             looksLikeImage(data) && isWicDecodableImage(data);
-        if (ok || g_shutdown.load() || code == 404)
-            break;
+    if (lyric_detail::httpGet(curl, url, referer, body, nullptr, nullptr, nullptr, &g_shutdown,
+                              10000L, kImageAcceptHeader, &code, &contentType) &&
+        !body.empty()) {
+        data.assign(reinterpret_cast<const uint8_t*>(body.data()),
+                    reinterpret_cast<const uint8_t*>(body.data()) + body.size());
+        ok = looksLikeImage(data) && isWicDecodableImage(data);
     }
 
+    const size_t bodySize = data.empty() ? body.size() : data.size();
     char magic[9] = {};
-    if (data.size() >= 4) {
+    if (body.size() >= 4) {
         std::snprintf(magic, sizeof(magic), "%02X %02X %02X %02X",
-                      data[0], data[1], data[2], data[3]);
+                      static_cast<unsigned char>(body[0]), static_cast<unsigned char>(body[1]),
+                      static_cast<unsigned char>(body[2]), static_cast<unsigned char>(body[3]));
     }
     if (!ok) {
         if (!g_shutdown.load()) {
-            spdlog::warn("[Lyrics][Cover] Download failed: http={} size={} url={}", code, data.size(), url);
+            spdlog::warn("[Lyrics][Cover] Download failed: http={} size={} url={}", code, bodySize,
+                         url);
         }
         runtime_log::writef(
             L"[cover] download failed: url=%S, http=%ld, type=%S, size=%zu, magic=%S",
-            url.c_str(), code, contentType.empty() ? "(none)" : contentType.c_str(), data.size(),
+            url.c_str(), code, contentType.empty() ? "(none)" : contentType.c_str(), bodySize,
             magic);
         return nullptr;
     }
@@ -314,9 +331,8 @@ std::string musicBrainzReleaseGroup(CURL* curl, const std::wstring& album,
                             std::string(escaped.get());
     static const std::string userAgent = "QQMusicLyric/" + toUtf8(app_info::kVersion) +
         " (https://github.com/H0308/qq-music-lyrics-displayer)";
-    std::vector<uint8_t> data;
+    std::string body;
     long code = 0;
-    std::string contentType;
     {
         // MusicBrainz 公共 API 要求同一客户端平均每秒至多一次请求。
         static std::mutex mutex;
@@ -329,13 +345,14 @@ std::string musicBrainzReleaseGroup(CURL* curl, const std::wstring& album,
         if (g_shutdown.load())
             return {};
         nextRequest = Clock::now() + std::chrono::seconds(1);
-        if (!httpGet(curl, url, nullptr, data, code, contentType, userAgent.c_str())) {
+        if (!lyric_detail::httpGet(curl, url, nullptr, body, nullptr, nullptr, userAgent.c_str(),
+                                   &g_shutdown, 10000L, nullptr, &code)) {
             runtime_log::writef(L"[cover][MusicBrainz] search failed: http=%ld", code);
             return {};
         }
     }
 
-    const auto root = nlohmann::json::parse(data.begin(), data.end(), nullptr, false);
+    const auto root = nlohmann::json::parse(body, nullptr, false);
     const auto groups = root.find("release-groups");
     if (groups == root.end() || !groups->is_array())
         return {};
@@ -468,17 +485,17 @@ void CoverProvider::requestNeteaseAsync(const std::wstring& songId, ReadyCallbac
 
         const std::string detailUrl =
             "https://music.163.com/api/song/detail/?ids=%5B" + id + "%5D";
-        std::vector<uint8_t> detail;
+        std::string detail;
         long code = 0;
-        std::string contentType;
-        if (!httpGet(curl, detailUrl, kNeteaseReferer, detail, code, contentType)) {
+        if (!lyric_detail::httpGet(curl, detailUrl, kNeteaseReferer, detail, nullptr, nullptr,
+                                   nullptr, &g_shutdown, 10000L, nullptr, &code)) {
             runtime_log::writef(L"[cover][NetEase] detail failed: id=%S, http=%ld", id.c_str(),
                                 code);
             curl_easy_cleanup(curl);
             return std::shared_ptr<const std::vector<uint8_t>>{};
         }
 
-        const auto root = nlohmann::json::parse(detail.begin(), detail.end(), nullptr, false);
+        const auto root = nlohmann::json::parse(detail, nullptr, false);
         std::string imageUrl;
         if (!root.is_discarded() && root.contains("songs") && root["songs"].is_array() &&
             !root["songs"].empty()) {

@@ -73,7 +73,11 @@ void Log::Initialize(const std::optional<std::filesystem::path> &storageFolder)
 
 		// Local wall-clock timestamp for easy troubleshooting: [YYYY-MM-DD HH:MM:SS.mmm] [level] msg
 		spdlog::set_formatter(std::make_unique<spdlog::pattern_formatter>("[%Y-%m-%d %H:%M:%S.%e] [%l] %v", spdlog::pattern_time_type::local));
+#ifdef _DEBUG
 		spdlog::set_level(spdlog::level::trace);
+#else
+		spdlog::set_level(IsDebuggerPresent() ? spdlog::level::trace : spdlog::level::info);
+#endif
 		// Only auto-flush on warn/err/critical; normal info lines stay buffered until warn or clean shutdown
 		spdlog::flush_on(spdlog::level::warn);
 		spdlog::set_error_handler(LogErrorHandler);

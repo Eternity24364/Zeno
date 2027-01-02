@@ -7,27 +7,6 @@
 #include <utility>
 namespace taskbar_detail {
 
-template <class T> T regDword(HKEY root, const wchar_t* path, const wchar_t* name, T defaultValue) {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(root, path, 0, KEY_READ, &key) != ERROR_SUCCESS)
-        return defaultValue;
-    DWORD value = 0;
-    DWORD size = sizeof(value);
-    DWORD type = REG_DWORD;
-    LONG err = RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<LPBYTE>(&value), &size);
-    RegCloseKey(key);
-    if (err != ERROR_SUCCESS || type != REG_DWORD)
-        return defaultValue;
-    return static_cast<T>(value);
-}
-
-bool isTaskbarCenterAlign() {
-    // 0 = 左对齐，1 = 居中（默认）
-    return regDword(HKEY_CURRENT_USER,
-                    L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
-                    L"TaskbarAl", 1) != 0;
-}
-
 bool isValidTaskbarEdge(UINT edge) {
     return edge == ABE_LEFT || edge == ABE_TOP || edge == ABE_RIGHT || edge == ABE_BOTTOM;
 }

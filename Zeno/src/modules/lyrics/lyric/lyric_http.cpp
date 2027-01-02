@@ -149,8 +149,14 @@ struct CurlSlistGuard {
 
 bool httpPerform(CURL* curl, const std::string& url, const char* referer,
                  const std::string* postBody, const char* contentType, const char* origin,
-                 std::string& out, const LyricRequest* request, const wchar_t* sodaOperation,
-                 const char* userAgent, const std::atomic<bool>* cancel, long timeoutMs) {
+                 const char* accept, std::string& out, const LyricRequest* request,
+                 const wchar_t* sodaOperation, const char* userAgent,
+                 const std::atomic<bool>* cancel, long timeoutMs, long* httpCodeOut,
+                 std::string* contentTypeOut) {
+    if (httpCodeOut)
+        *httpCodeOut = 0;
+    if (contentTypeOut)
+        contentTypeOut->clear();
     const HttpAbortContext abortCtx{request, cancel};
     if (!curl || abortCtx.aborted())
         return false;
@@ -161,6 +167,14 @@ bool httpPerform(CURL* curl, const std::string& url, const char* referer,
     curl_easy_setopt(curl, CURLOPT_USERAGENT, userAgent ? userAgent : kDefaultUserAgent);
     curl_easy_setopt(curl, CURLOPT_REFERER, referer);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
+#if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x075500
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+#else
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+#endif
     const long effectiveTimeoutMs = timeoutMs > 0 ? timeoutMs : 10000L;
     const long connectTimeoutMs = effectiveTimeoutMs < 5000L ? effectiveTimeoutMs : 5000L;
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connectTimeoutMs);
@@ -182,6 +196,8 @@ bool httpPerform(CURL* curl, const std::string& url, const char* referer,
         headers.list = curl_slist_append(headers.list, (std::string("Content-Type: ") + contentType).c_str());
     if (origin && origin[0] != '\0')
         headers.list = curl_slist_append(headers.list, (std::string("Origin: ") + origin).c_str());
+    if (accept && accept[0] != '\0')
+        headers.list = curl_slist_append(headers.list, (std::string("Accept: ") + accept).c_str());
     if (headers.list)
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers.list);
 
@@ -196,6 +212,13 @@ bool httpPerform(CURL* curl, const std::string& url, const char* referer,
         const CURLcode rc = curl_easy_perform(curl);
         long code = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+        if (httpCodeOut)
+            *httpCodeOut = code;
+        if (contentTypeOut) {
+            const char* ctype = nullptr;
+            curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &ctype);
+            *contentTypeOut = ctype ? ctype : "";
+        }
         if (g_requestDiagnostics) {
             g_requestDiagnostics->push({sourceLabel,
                 std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -296,19 +319,18 @@ std::string xmlInnerText(const std::string& xml, const std::string& tag) {
 
 bool httpGet(CURL* curl, const std::string& url, const char* referer, std::string& out,
              const LyricRequest* request, const wchar_t* sodaOperation, const char* userAgent,
-             const std::atomic<bool>* cancel, long timeoutMs) {
-    return httpPerform(curl, url, referer, nullptr, nullptr, nullptr, out, request, sodaOperation,
-                       userAgent, cancel, timeoutMs);
+             const std::atomic<bool>* cancel, long timeoutMs, const char* accept,
+             long* httpCodeOut, std::string* contentTypeOut) {
+    return httpPerform(curl, url, referer, nullptr, nullptr, nullptr, accept, out, request,
+                       sodaOperation, userAgent, cancel, timeoutMs, httpCodeOut, contentTypeOut);
 }
 
 bool httpPost(CURL* curl, const std::string& url, const char* referer,
               const std::string& postBody, const char* contentType, std::string& out,
               const LyricRequest* request, const char* userAgent,
               const std::atomic<bool>* cancel, long timeoutMs, const char* origin) {
-    return httpPerform(curl, url, referer, &postBody, contentType, origin, out, request, nullptr,
-                       userAgent, cancel, timeoutMs);
+    return httpPerform(curl, url, referer, &postBody, contentType, origin, nullptr, out, request,
+                       nullptr, userAgent, cancel, timeoutMs, nullptr, nullptr);
 }
-
-void attachSecondary(std::vector<LyricLine>&, const std::vector<LyricLine>&, bool) {}
 
 } // namespace lyric_detail

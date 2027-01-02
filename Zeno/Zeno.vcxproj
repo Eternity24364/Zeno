@@ -51,7 +51,6 @@
     <ClCompile Include="src\modules\lyrics\lyrics_module.cpp" />
     <ClCompile Include="src\modules\lyrics\graphics\bitmap_renderer.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
     <ClCompile Include="src\modules\lyrics\graphics\color_contrast.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
-    <ClCompile Include="src\modules\lyrics\graphics\pixel_luminance.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
     <ClCompile Include="src\modules\lyrics\logging\runtime_logger.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
     <ClCompile Include="src\modules\lyrics\lyric\cover_provider.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>
     <ClCompile Include="src\modules\lyrics\lyric\lrc_parser.cpp"><WarningLevel>Level3</WarningLevel></ClCompile>

@@ -129,7 +129,6 @@ namespace tm_lite
         FILETIME m_prevUserTime{};
 
         // PDH queries
-        PdhQuery m_cpuUsagePdh;
         PdhQuery m_cpuFreqPdh;
         PdhQuery m_gpuUsagePdh;
         PdhQuery m_diskIdlePdh;

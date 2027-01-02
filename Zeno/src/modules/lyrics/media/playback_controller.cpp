@@ -205,8 +205,12 @@ void PlaybackController::startLyricRequest(const SmtcSnapshot& snap) {
                                snap.album);
     }
 
+    // 若无 SMTC 缩略图，仅已知 neteaseSongId 的网易云场景立即直连拉封面；
+    // 其余来源延后至 onLyricReady() 复用歌词带回的 albummid/neteaseSongId，消除并发重复 QQ 搜索。
     if ((!state_.lastCover || state_.lastCover->empty()) &&
-        !state_.coverDownloadInFlight && !state_.qqCoverSearchInFlight) {
+        !state_.coverDownloadInFlight && !state_.qqCoverSearchInFlight &&
+        snap.player == SmtcPlayerType::NetEase && !snap.neteaseSongId.empty() &&
+        !state_.triedNeteaseCover) {
         requestFallbackCover(snap, key, state_.songIdentityGeneration, {});
     }
 }
@@ -322,21 +326,28 @@ void PlaybackController::onLyricReady(std::unique_ptr<LyricPayload> payload) {
         lyric_timing::repairWordTimings(payload->result.lines);
         state_.currentLyrics = std::move(payload->result.lines);
         state_.currentLyricInfo = std::move(payload->result.info);
-        if ((!state_.lastCover || state_.lastCover->empty()) && !state_.coverDownloadInFlight &&
-            snapshotFn_) {
-            if (!state_.triedQqCover && isUsableAlbumMid(state_.currentLyricInfo.albummid)) {
-                requestFallbackCover(snapshotFn_(), state_.currentKey, state_.songIdentityGeneration,
-                                     state_.currentLyricInfo.albummid);
-            } else if (!state_.triedNeteaseCover && !state_.currentLyricInfo.neteaseSongId.empty()) {
-                tryNextFallbackCover(snapshotFn_());
-            }
-        }
     } else {
         state_.currentLyrics.clear();
         state_.currentLyricInfo = {};
     }
-    if (onUpdated_ && snapshotFn_)
-        onUpdated_(snapshotFn_(), true, false);
+    if (!snapshotFn_)
+        return;
+    const SmtcSnapshot snap = snapshotFn_();
+    if (snap.sessionAlive && (!state_.lastCover || state_.lastCover->empty()) &&
+        !state_.coverDownloadInFlight && !state_.qqCoverSearchInFlight) {
+        if (!state_.triedQqCover && isUsableAlbumMid(state_.currentLyricInfo.albummid)) {
+            requestFallbackCover(snap, state_.currentKey, state_.songIdentityGeneration,
+                                 state_.currentLyricInfo.albummid);
+        } else if (!state_.triedNeteaseCover && !state_.currentLyricInfo.neteaseSongId.empty()) {
+            tryNextFallbackCover(snap);
+        } else if (!state_.triedQqCover) {
+            requestFallbackCover(snap, state_.currentKey, state_.songIdentityGeneration, {});
+        } else if (!state_.triedNeteaseCover || !state_.triedMusicBrainzCover) {
+            tryNextFallbackCover(snap);
+        }
+    }
+    if (onUpdated_)
+        onUpdated_(snap, true, false);
 }
 
 void PlaybackController::onQqCoverInfoReady(std::unique_ptr<QqCoverInfoPayload> payload) {

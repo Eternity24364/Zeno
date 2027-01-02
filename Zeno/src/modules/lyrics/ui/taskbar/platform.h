@@ -19,7 +19,6 @@ std::vector<TaskbarDisplayInfo> enumerateTaskbarDisplays();
 
 namespace taskbar_detail {
 
-bool isTaskbarCenterAlign();
 bool isValidTaskbarEdge(UINT edge);
 UINT queryTaskbarEdge(HWND taskbar, const RECT& taskbarRect);
 bool isVerticalTaskbarEdge(UINT edge);

@@ -40,24 +40,10 @@ bool downloadQqQrc(CURL* curl, const std::string& songid, std::vector<LyricLine>
 bool downloadQqLrc(CURL* curl, const std::string& songmid, std::vector<LyricLine>& out,
                    const LyricRequest* request = nullptr,
                    const std::atomic<bool>* cancel = nullptr, long timeoutMs = 0);
-void attachQqSecondary(CURL* curl, const std::string& songmid, std::vector<LyricLine>& out,
-                       const LyricRequest* request = nullptr,
-                       const std::atomic<bool>* cancel = nullptr, long timeoutMs = 0);
 void fillQqSongInfo(CURL* curl, const std::wstring& title, const std::wstring& artist,
                     int64_t durationMs, SongInfo& info,
                     const LyricRequest* request = nullptr,
                     const std::atomic<bool>* cancel = nullptr, long timeoutMs = 0,
                     size_t maxVariants = 0, const std::wstring& album = {});
-
-// QQ 音乐为歌曲标注的简介（如「《早春晴朗》电视剧主题曲」）与专辑名。
-struct QqSongIntro {
-    std::wstring subtitle;
-    std::wstring album;
-};
-
-// 按歌名、歌手和时长在 QQ 音乐检索最匹配的一首，取其简介与专辑名；没有足够匹配的候选时返回 false。
-bool fetchQqSongIntro(CURL* curl, const std::wstring& title, const std::wstring& artist,
-                      int64_t durationMs, QqSongIntro& out,
-                      const std::atomic<bool>* cancel = nullptr, long timeoutMs = 0);
 
 } // namespace lyric_detail

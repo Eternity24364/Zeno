@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "arch.h"
 #include <dwmapi.h>
 #include <errhandlingapi.h>
@@ -49,7 +49,7 @@ class Window {
 		}
 		else
 		{
-			HresultHandle(hr, spdlog::level::info, L"Failed to get window attribute.");
+			HresultHandle(hr, spdlog::level::debug, L"Failed to get window attribute.");
 			return std::nullopt;
 		}
 	}
@@ -188,7 +188,7 @@ public:
 		{
 			if (const DWORD lastErr = GetLastError(); lastErr != NO_ERROR)
 			{
-				HresultHandle(HRESULT_FROM_WIN32(lastErr), spdlog::level::info, L"Failed to get window pointer");
+				HresultHandle(HRESULT_FROM_WIN32(lastErr), spdlog::level::debug, L"Failed to get window pointer");
 				return std::nullopt;
 			}
 		}
@@ -245,7 +245,7 @@ public:
 		}
 		else
 		{
-			LastErrorHandle(spdlog::level::info, L"Failed to get window region.");
+			LastErrorHandle(spdlog::level::debug, L"Failed to get window region.");
 			return std::nullopt;
 		}
 	}
@@ -259,7 +259,7 @@ public:
 		}
 		else
 		{
-			LastErrorHandle(spdlog::level::info, L"Failed to get client region.");
+			LastErrorHandle(spdlog::level::debug, L"Failed to get client region.");
 			return std::nullopt;
 		}
 	}
@@ -273,7 +273,7 @@ public:
 		}
 		else
 		{
-			LastErrorHandle(spdlog::level::info, L"Failed to get titlebar info.");
+			LastErrorHandle(spdlog::level::debug, L"Failed to get titlebar info.");
 			return std::nullopt;
 		}
 	}

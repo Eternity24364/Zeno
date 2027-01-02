@@ -35,7 +35,6 @@ namespace tm_lite
         : m_config(config)
         , m_history(RuntimeConfig::GetHistoryFilePath())
         , m_preferredAdapterName(config.selected_adapter_name)
-        , m_cpuUsagePdh(L"\\Processor Information(_Total)\\% Processor Utility")
         , m_cpuFreqPdh(L"\\Processor Information(_Total)\\% Processor Performance")
         , m_gpuUsagePdh(L"\\GPU Engine(*)\\Utilization Percentage")
         , m_diskIdlePdh(L"\\PhysicalDisk(_Total)\\% Idle Time")

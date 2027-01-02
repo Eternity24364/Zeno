@@ -227,8 +227,7 @@ bool downloadNeteaseLyric(CURL* curl, const std::wstring& songId,
 
     std::string body;
     const std::string id = toUtf8(songId);
-    const std::string url = "https://music.163.com/api/song/lyric?id=" + id +
-                            "&lv=1&kv=1&tv=1&yv=1&ytv=1&rv=1&yrv=1";
+    const std::string url = "https://music.163.com/api/song/lyric?id=" + id + "&lv=1&yv=1";
     if (!httpGet(curl, url, "https://music.163.com/", body, request, nullptr, nullptr, cancel,
                  timeoutMs))
         return false;
