@@ -80,17 +80,17 @@ namespace zeno::host
 				if (taskOk)
 				{
 					DeleteLegacyRunKey();
+					if (zeno::shared::AppPaths::IsPackaged())
+					{
+						DisableMsixStartupTask();
+						MarkMsixMigrated(true);
+					}
 					finalState = true;
 				}
 				else if (!zeno::shared::AppPaths::IsPackaged())
 				{
 					// Graceful fallback if Task Scheduler service is disabled on stripped Windows
 					finalState = SetLegacyRunKey(true);
-				}
-
-				if (zeno::shared::AppPaths::IsPackaged())
-				{
-					MarkMsixMigrated(true);
 				}
 			}
 			else
@@ -120,11 +120,13 @@ namespace zeno::host
 
 				if (IsMsixStartupTaskEnabled())
 				{
-					if (RegisterScheduledTask())
+					if (!RegisterScheduledTask())
 					{
-						spdlog::info(L"[AutoStart] Upgraded MSIX startup to instant logon scheduled task");
-						s_cachedEnabled.store(1, std::memory_order_release);
+						return;
 					}
+					DisableMsixStartupTask();
+					spdlog::info(L"[AutoStart] Upgraded MSIX startup to instant logon scheduled task");
+					s_cachedEnabled.store(1, std::memory_order_release);
 				}
 				MarkMsixMigrated(true);
 			}
@@ -492,16 +494,25 @@ namespace zeno::host
 					try
 					{
 						winrt::init_apartment(winrt::apartment_type::multi_threaded);
-						auto op = winrt::Windows::ApplicationModel::StartupTask::GetAsync(L"Zeno");
-						if (op.wait_for(std::chrono::milliseconds(1500)) == winrt::Windows::Foundation::AsyncStatus::Completed)
+						try
 						{
-							const auto st = op.GetResults().State();
-							enabled.store(
-								st == winrt::Windows::ApplicationModel::StartupTaskState::Enabled ||
-								st == winrt::Windows::ApplicationModel::StartupTaskState::EnabledByPolicy,
-								std::memory_order_release);
+							{
+								auto op = winrt::Windows::ApplicationModel::StartupTask::GetAsync(L"Zeno");
+								if (op.wait_for(std::chrono::milliseconds(1500)) == winrt::Windows::Foundation::AsyncStatus::Completed)
+								{
+									const auto st = op.GetResults().State();
+									enabled.store(
+										st == winrt::Windows::ApplicationModel::StartupTaskState::Enabled ||
+										st == winrt::Windows::ApplicationModel::StartupTaskState::EnabledByPolicy,
+										std::memory_order_release);
+								}
+							}
+							winrt::uninit_apartment();
 						}
-						winrt::uninit_apartment();
+						catch (...)
+						{
+							winrt::uninit_apartment();
+						}
 					}
 					catch (...)
 					{
@@ -523,12 +534,21 @@ namespace zeno::host
 					try
 					{
 						winrt::init_apartment(winrt::apartment_type::multi_threaded);
-						auto op = winrt::Windows::ApplicationModel::StartupTask::GetAsync(L"Zeno");
-						if (op.wait_for(std::chrono::milliseconds(1500)) == winrt::Windows::Foundation::AsyncStatus::Completed)
+						try
 						{
-							op.GetResults().Disable();
+							{
+								auto op = winrt::Windows::ApplicationModel::StartupTask::GetAsync(L"Zeno");
+								if (op.wait_for(std::chrono::milliseconds(1500)) == winrt::Windows::Foundation::AsyncStatus::Completed)
+								{
+									op.GetResults().Disable();
+								}
+							}
+							winrt::uninit_apartment();
 						}
-						winrt::uninit_apartment();
+						catch (...)
+						{
+							winrt::uninit_apartment();
+						}
 					}
 					catch (...)
 					{

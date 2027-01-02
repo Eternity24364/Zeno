@@ -154,7 +154,7 @@ if ($IncludeMsix) {
 
         $vclibs = $manifest.CreateElement('PackageDependency', $ns)
         $vclibs.SetAttribute('Name', 'Microsoft.VCLibs.140.00')
-        $vclibs.SetAttribute('MinVersion', '14.0.30035.0')
+        $vclibs.SetAttribute('MinVersion', '14.0.33519.0')
         $vclibs.SetAttribute('Publisher', 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US')
         $manifest.Package.Dependencies.AppendChild($vclibs) | Out-Null
 

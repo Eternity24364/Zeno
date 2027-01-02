@@ -87,6 +87,7 @@ namespace tm_lite
 
         LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
         bool HandleMenuCommand(UINT cmdId);
+        RuntimeConfig GetConfigSnapshot() const;
 
         static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
         static UINT GetDpiForRect(const RECT& rc) noexcept;

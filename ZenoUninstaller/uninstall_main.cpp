@@ -959,26 +959,86 @@ namespace
         return false;
     }
 
+    std::wstring GetSystem32Dir()
+    {
+        wchar_t buf[MAX_PATH]{};
+        const UINT len = GetSystemDirectoryW(buf, static_cast<UINT>(std::size(buf)));
+        if (len > 0 && len < std::size(buf))
+            return std::wstring(buf, len);
+        return {};
+    }
+
     bool RemoveDirectoryTreeRobust(const fs::path& dir, std::vector<std::wstring>& failedPaths)
     {
-        std::error_code ec;
-        if (!fs::exists(dir, ec))
+        const DWORD rootAttrs = GetFileAttributesW(dir.c_str());
+        if (rootAttrs == INVALID_FILE_ATTRIBUTES)
+        {
+            const DWORD err = GetLastError();
+            return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+        }
+
+        // Block NTFS junctions / directory symlinks / mount points before enumerating children.
+        if (rootAttrs & FILE_ATTRIBUTE_REPARSE_POINT)
+        {
+            const bool removed = (rootAttrs & FILE_ATTRIBUTE_DIRECTORY)
+                ? (RemoveDirectoryW(dir.c_str()) != FALSE)
+                : (DeleteFileW(dir.c_str()) != FALSE);
+            if (!removed)
+            {
+                const DWORD err = GetLastError();
+                if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND)
+                {
+                    failedPaths.push_back(dir.wstring());
+                    return false;
+                }
+            }
             return true;
+        }
+
+        if ((rootAttrs & FILE_ATTRIBUTE_DIRECTORY) == 0)
+        {
+            if (!RemoveFileWithRetry(dir, 5, 100))
+            {
+                failedPaths.push_back(dir.wstring());
+                return false;
+            }
+            return true;
+        }
 
         bool allOk = true;
+        std::error_code ec;
         for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
              !ec && it != end; it.increment(ec))
         {
             const fs::path p = it->path();
-            if (it->is_symlink(ec))
+            const DWORD childAttrs = GetFileAttributesW(p.c_str());
+            if (childAttrs == INVALID_FILE_ATTRIBUTES)
             {
-                if (!ClearReadOnlyAndDeleteFile(p) && !RemoveDirectoryW(p.c_str()))
+                const DWORD err = GetLastError();
+                if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND)
                 {
                     allOk = false;
                     failedPaths.push_back(p.wstring());
                 }
+                continue;
             }
-            else if (it->is_directory(ec))
+
+            if (childAttrs & FILE_ATTRIBUTE_REPARSE_POINT)
+            {
+                const bool removed = (childAttrs & FILE_ATTRIBUTE_DIRECTORY)
+                    ? (RemoveDirectoryW(p.c_str()) != FALSE)
+                    : (DeleteFileW(p.c_str()) != FALSE);
+                if (!removed)
+                {
+                    const DWORD err = GetLastError();
+                    if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND)
+                    {
+                        allOk = false;
+                        failedPaths.push_back(p.wstring());
+                    }
+                }
+            }
+            else if (childAttrs & FILE_ATTRIBUTE_DIRECTORY)
             {
                 if (!RemoveDirectoryTreeRobust(p, failedPaths))
                     allOk = false;
@@ -1102,8 +1162,12 @@ namespace
 
     bool RunHiddenPowerShell(const std::wstring& command)
     {
+        const std::wstring sysDir = GetSystem32Dir();
+        if (sysDir.empty())
+            return false;
+        const std::wstring psExe = sysDir + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
         std::wstring cmdLine =
-            L"powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command \"" +
+            L"\"" + psExe + L"\" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command \"" +
             command + L"\"";
 
         STARTUPINFOW si{};
@@ -1111,7 +1175,7 @@ namespace
         si.dwFlags = STARTF_USESHOWWINDOW;
         si.wShowWindow = SW_HIDE;
         PROCESS_INFORMATION pi{};
-        if (!CreateProcessW(nullptr, cmdLine.data(), nullptr, nullptr, FALSE,
+        if (!CreateProcessW(psExe.c_str(), cmdLine.data(), nullptr, nullptr, FALSE,
                             CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
         {
             return false;
@@ -1304,11 +1368,16 @@ namespace
         const fs::path tempDir = GetTempDir();
         const bool canRemoveDir = !IsProtectedDirectory(selfDir);
 
+        const std::wstring sysDir = GetSystem32Dir();
+        if (sysDir.empty())
+            return;
+        const std::wstring cmdExe = sysDir + L"\\cmd.exe";
+
         // Zero temp-file self-delete via detached hidden cmd.exe.
         // Working directory is set to %TEMP% so cmd.exe never locks selfDir.
         // Uses `rmdir` WITHOUT `/s` so selfDir is removed ONLY when 100% empty.
         std::wstring cmd =
-            L"cmd.exe /d /c for /L %i in (1,1,20) do ("
+            L"\"" + cmdExe + L"\" /d /c for /L %i in (1,1,20) do ("
             L"del /f /q \"" + selfExe.wstring() + L"\" >nul 2>&1 & "
             L"if not exist \"" + selfExe.wstring() + L"\" (";
         if (canRemoveDir)
@@ -1325,7 +1394,7 @@ namespace
         si.dwFlags = STARTF_USESHOWWINDOW;
         si.wShowWindow = SW_HIDE;
         PROCESS_INFORMATION pi{};
-        if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE,
+        if (CreateProcessW(cmdExe.c_str(), cmd.data(), nullptr, nullptr, FALSE,
                            CREATE_NO_WINDOW | DETACHED_PROCESS,
                            nullptr,
                            tempDir.empty() ? nullptr : tempDir.c_str(),

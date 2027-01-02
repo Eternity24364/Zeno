@@ -118,8 +118,7 @@ namespace
 
 		if (GetOpenFileNameW(&ofn))
 		{
-			cfg.double_click_exe = fileBuf;
-			cfg.Save();
+			tm_lite::RuntimeConfig::SaveDoubleClickExe(fileBuf);
 			if (const auto msg = Window::RegisterMessage(WM_ZENO_RELOAD_MONITOR_CONFIG))
 			{
 				if (const auto running = Window::Find(TRAY_WINDOW, APP_NAME))

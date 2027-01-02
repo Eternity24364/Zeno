@@ -69,9 +69,15 @@ namespace tm_lite
 
         // Thread-safe accessors
         MonitorSnapshot GetSnapshot() const;
+        RuntimeConfig GetConfigSnapshot() const;
         std::vector<NetworkAdapterItem> GetAdapters() const;
         int GetSelectedAdapterIndex() const;
         std::vector<HistoryTrafficRecord> GetHistoryRecords() const;
+
+        // Thread-safe config actions
+        void ReloadConfig();
+        void SetDoubleClickExe(const std::wstring& exePath);
+        void SaveConfig() const;
 
         // Adapter selection actions (thread-safe, triggers immediate update)
         void SelectAutoAdapter();

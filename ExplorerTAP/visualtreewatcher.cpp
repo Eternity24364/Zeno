@@ -11,11 +11,23 @@ VisualTreeWatcher::VisualTreeWatcher(winrt::com_ptr<IUnknown> site, wil::unique_
 {
 
 	// Calling AdviseVisualTreeChange from a separate thread solves some hangs.
-	std::thread([self_strong = get_strong()]
+	std::thread([self_strong = get_strong()]() noexcept
 	{
-		// AdviseVisualTreeChange is special-cased to bring us to the UI thread for the callback.
-		winrt::check_hresult(self_strong->m_XamlDiagnostics.as<IVisualTreeService3>()->AdviseVisualTreeChange(self_strong.get()));
-		self_strong->m_ReadyEvent.SetEvent();
+		auto signalReady = wil::scope_exit([&self_strong]() noexcept
+		{
+			if (self_strong->m_ReadyEvent)
+			{
+				self_strong->m_ReadyEvent.SetEvent();
+			}
+		});
+		try
+		{
+			// AdviseVisualTreeChange is special-cased to bring us to the UI thread for the callback.
+			winrt::check_hresult(self_strong->m_XamlDiagnostics.as<IVisualTreeService3>()->AdviseVisualTreeChange(self_strong.get()));
+		}
+		catch (...)
+		{
+		}
 	}).detach();
 }
 

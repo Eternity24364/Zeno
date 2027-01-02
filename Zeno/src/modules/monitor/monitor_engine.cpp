@@ -113,6 +113,42 @@ namespace tm_lite
         return m_snapshot;
     }
 
+    RuntimeConfig MonitorEngine::GetConfigSnapshot() const
+    {
+        std::lock_guard<std::mutex> lock(m_dataMutex);
+        return m_config;
+    }
+
+    void MonitorEngine::ReloadConfig()
+    {
+        std::lock_guard<std::mutex> lock(m_dataMutex);
+        const std::string prevSelected = m_config.selected_adapter_name;
+        const bool prevAuto = m_config.auto_select_adapter;
+        m_config.Load();
+        if (m_config.auto_select_adapter && prevAuto && !prevSelected.empty())
+        {
+            // Keep active auto-selected adapter in memory if INI only changed double_click_exe
+            m_config.selected_adapter_name = prevSelected;
+        }
+        else
+        {
+            m_preferredAdapterName = m_config.selected_adapter_name;
+        }
+    }
+
+    void MonitorEngine::SetDoubleClickExe(const std::wstring& exePath)
+    {
+        std::lock_guard<std::mutex> lock(m_dataMutex);
+        m_config.double_click_exe = exePath;
+        RuntimeConfig::SaveDoubleClickExe(m_config.double_click_exe);
+    }
+
+    void MonitorEngine::SaveConfig() const
+    {
+        std::lock_guard<std::mutex> lock(m_dataMutex);
+        m_config.Save();
+    }
+
     std::vector<NetworkAdapterItem> MonitorEngine::GetAdapters() const
     {
         std::lock_guard<std::mutex> lock(m_dataMutex);
