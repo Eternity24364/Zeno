@@ -272,27 +272,45 @@ void TaskbarAppearanceService::UnregisterTaskbar(InstanceHandle frameHandle)
 	}
 }
 
-TaskbarAppearanceService::~TaskbarAppearanceService()
+TaskbarAppearanceService::~TaskbarAppearanceService() noexcept
 {
-	if (m_PackageCatalog)
+	try
 	{
-		m_PackageCatalog.PackageUpdating(m_PackageUpdatingToken);
-		m_PackageCatalog.PackageUninstalling(m_PackageUninstallingToken);
+		if (m_PackageCatalog)
+		{
+			m_PackageCatalog.PackageUpdating(m_PackageUpdatingToken);
+			m_PackageCatalog.PackageUninstalling(m_PackageUninstallingToken);
 
-		m_PackageBeingWatched.clear();
-		m_PackageUpdatingToken = { };
-		m_PackageUninstallingToken = { };
-		m_PackageCatalog = nullptr;
+			m_PackageBeingWatched.clear();
+			m_PackageUpdatingToken = { };
+			m_PackageUninstallingToken = { };
+			m_PackageCatalog = nullptr;
+		}
+	}
+	catch (...)
+	{
 	}
 
 	// wait for all callbacks to be done, as they have a raw pointer to the instance.
-	winrt::check_bool(UnregisterWaitEx(m_WaitHandle.get(), INVALID_HANDLE_VALUE));
-	m_WaitHandle.release();
+	if (m_WaitHandle)
+	{
+		UnregisterWaitEx(m_WaitHandle.release(), INVALID_HANDLE_VALUE);
+	}
 
 	m_Process.reset();
 
-	winrt::check_hresult(RestoreAllTaskbarsToDefault());
-	winrt::check_hresult(RevokeActiveObject(m_RegisterCookie, nullptr));
+	for (const HWND taskbar : m_SubclassedWindows)
+	{
+		RemoveWindowSubclass(taskbar, TaskbarSubclassProc, reinterpret_cast<UINT_PTR>(taskbar));
+	}
+	m_SubclassedWindows.clear();
+
+	RestoreAllTaskbarsToDefault();
+	if (m_RegisterCookie)
+	{
+		RevokeActiveObject(m_RegisterCookie, nullptr);
+		m_RegisterCookie = 0;
+	}
 }
 
 void TaskbarAppearanceService::InstallProxyStub()
@@ -308,25 +326,34 @@ void TaskbarAppearanceService::InstallProxyStub()
 	}
 }
 
-void TaskbarAppearanceService::UninstallProxyStub()
+void TaskbarAppearanceService::UninstallProxyStub() noexcept
 {
 	if (s_ProxyStubRegistrationCookie)
 	{
-		winrt::check_hresult(CoRevokeClassObject(s_ProxyStubRegistrationCookie));
+		CoRevokeClassObject(s_ProxyStubRegistrationCookie);
+		s_ProxyStubRegistrationCookie = 0;
 	}
 }
 
 winrt::fire_and_forget TaskbarAppearanceService::OnProcessDied()
 {
-	m_WaitHandle.reset();
-	m_Process.reset();
-
-	const auto self_weak = get_weak();
-	co_await wil::resume_foreground(m_XamlThreadQueue);
-
-	if (const auto self = self_weak.get())
+	try
 	{
-		self->RestoreAllTaskbarsToDefault();
+		const auto self_weak = get_weak();
+		co_await wil::resume_foreground(m_XamlThreadQueue);
+
+		if (const auto self = self_weak.get())
+		{
+			if (self->m_WaitHandle)
+			{
+				UnregisterWaitEx(self->m_WaitHandle.release(), nullptr);
+			}
+			self->m_Process.reset();
+			self->RestoreAllTaskbarsToDefault();
+		}
+	}
+	catch (...)
+	{
 	}
 }
 

@@ -63,6 +63,7 @@ namespace tm_lite
         static std::wstring GetDefaultDoubleClickExe();
         static std::wstring GetConfigFilePath();
         static std::wstring GetHistoryFilePath();
+        static void SaveDoubleClickExe(const std::wstring& exePath);
 
         void Load();
         void Save() const;
@@ -127,6 +128,12 @@ namespace tm_lite
     inline std::wstring RuntimeConfig::GetHistoryFilePath()
     {
         return GetExecutableDir() + L"history_traffic.dat";
+    }
+
+    inline void RuntimeConfig::SaveDoubleClickExe(const std::wstring& exePath)
+    {
+        const std::wstring iniPath = GetConfigFilePath();
+        WritePrivateProfileStringW(L"app", L"double_click_exe", exePath.c_str(), iniPath.c_str());
     }
 
     inline void RuntimeConfig::Load()

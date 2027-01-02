@@ -48,6 +48,7 @@ bool tripleDesDecrypt(const std::vector<unsigned char>& encrypted,
 }
 
 bool inflateQrc(const std::vector<unsigned char>& compressed, std::string& out) {
+    constexpr size_t kMaxInflatedBytes = 4 * 1024 * 1024;
     z_stream stream{};
     int initResult = inflateInit(&stream);
     if (initResult != Z_OK) {
@@ -64,9 +65,16 @@ bool inflateQrc(const std::vector<unsigned char>& compressed, std::string& out) 
         result = inflate(&stream, Z_NO_FLUSH);
         if (result != Z_OK && result != Z_STREAM_END) {
             inflateEnd(&stream);
+            out.clear();
             return false;
         }
-        out.append(buffer, sizeof(buffer) - stream.avail_out);
+        const size_t produced = sizeof(buffer) - stream.avail_out;
+        if (produced > kMaxInflatedBytes || out.size() > kMaxInflatedBytes - produced) {
+            inflateEnd(&stream);
+            out.clear();
+            return false;
+        }
+        out.append(buffer, produced);
     }
     inflateEnd(&stream);
     return result == Z_STREAM_END && !out.empty();

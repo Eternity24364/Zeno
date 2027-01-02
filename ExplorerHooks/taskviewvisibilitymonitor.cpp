@@ -214,7 +214,7 @@ void TaskViewVisibilityMonitor::Install() noexcept
 	if (!s_ThreadCleanupEvent)
 	{
 		s_ThreadCleanupEvent.reset(CreateEvent(nullptr, true, false, nullptr));
-		FAIL_FAST_LAST_ERROR_IF_NULL(s_WindowClassAtom);
+		FAIL_FAST_LAST_ERROR_IF_NULL(s_ThreadCleanupEvent);
 	}
 
 	if (!s_hThread)

@@ -315,8 +315,14 @@ namespace tm_lite
     {
         spdlog::info(L"[Monitor] Session ending; flushing history_traffic.dat and config");
         if (m_engine)
+        {
             m_engine->FlushHistoryAndBackup();
-        m_config.Save();
+            m_engine->SaveConfig();
+        }
+        else
+        {
+            m_config.Save();
+        }
     }
 
     void TaskbarMonitor::HandleTaskbarCreated()
@@ -778,9 +784,16 @@ namespace tm_lite
         SendMessageW(m_tooltip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&ti));
     }
 
+    RuntimeConfig TaskbarMonitor::GetConfigSnapshot() const
+    {
+        if (m_engine)
+            return m_engine->GetConfigSnapshot();
+        return m_config;
+    }
+
     void TaskbarMonitor::LaunchDoubleClickApp()
     {
-        std::wstring target = m_config.double_click_exe;
+        std::wstring target = GetConfigSnapshot().double_click_exe;
         if (!FileExistsW(target))
             target = RuntimeConfig::GetDefaultDoubleClickExe();
 
@@ -796,7 +809,10 @@ namespace tm_lite
 
     void TaskbarMonitor::ReloadConfig()
     {
-        m_config.Load();
+        if (m_engine)
+            m_engine->ReloadConfig();
+        else
+            m_config.Load();
     }
 
     void TaskbarMonitor::PickDoubleClickExe()
@@ -835,10 +851,12 @@ namespace tm_lite
         if (!menu)
             return;
 
+        const RuntimeConfig cfg = GetConfigSnapshot();
+
         // Network adapter submenu
         HMENU nicMenu = CreatePopupMenu();
-        AppendMenuW(nicMenu, MF_STRING | (m_config.auto_select_adapter ? MF_CHECKED : 0), kCmdAdapterAuto, L"\u81ea\u52a8\u9009\u62e9");
-        AppendMenuW(nicMenu, MF_STRING | (m_config.select_all_adapters ? MF_CHECKED : 0), kCmdAdapterAll, L"\u5168\u90e8\u8fde\u63a5");
+        AppendMenuW(nicMenu, MF_STRING | (cfg.auto_select_adapter ? MF_CHECKED : 0), kCmdAdapterAuto, L"\u81ea\u52a8\u9009\u62e9");
+        AppendMenuW(nicMenu, MF_STRING | (cfg.select_all_adapters ? MF_CHECKED : 0), kCmdAdapterAll, L"\u5168\u90e8\u8fde\u63a5");
         AppendMenuW(nicMenu, MF_SEPARATOR, 0, nullptr);
 
         if (m_engine)
@@ -848,7 +866,7 @@ namespace tm_lite
             for (size_t i = 0; i < adapters.size(); ++i)
             {
                 UINT flags = MF_STRING;
-                if (!m_config.auto_select_adapter && !m_config.select_all_adapters && static_cast<int>(i) == selectedIdx)
+                if (!cfg.auto_select_adapter && !cfg.select_all_adapters && static_cast<int>(i) == selectedIdx)
                     flags |= MF_CHECKED;
                 std::wstring name = Utf8OrAnsiToWide(adapters[i].description);
                 AppendMenuW(nicMenu, flags, kCmdAdapterBase + static_cast<UINT>(i), name.c_str());
@@ -862,11 +880,11 @@ namespace tm_lite
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
         std::wstring pickLabel = L"\u8bbe\u7f6e\u53cc\u51fb\u6253\u5f00\u7a0b\u5e8f... (";
-        pickLabel += FileNameOnly(m_config.double_click_exe);
+        pickLabel += FileNameOnly(cfg.double_click_exe);
         pickLabel += L")";
         AppendMenuW(menu, MF_STRING, kCmdPickDblClickExe, pickLabel.c_str());
 
-        const bool isDefaultExe = (_wcsicmp(m_config.double_click_exe.c_str(), RuntimeConfig::GetDefaultDoubleClickExe().c_str()) == 0);
+        const bool isDefaultExe = (_wcsicmp(cfg.double_click_exe.c_str(), RuntimeConfig::GetDefaultDoubleClickExe().c_str()) == 0);
         if (!isDefaultExe)
             AppendMenuW(menu, MF_STRING, kCmdResetDblClickExe, L"\u6062\u590d\u9ed8\u8ba4\u53cc\u51fb\u7a0b\u5e8f (\u4efb\u52a1\u7ba1\u7406\u5668)");
     }
@@ -922,8 +940,16 @@ namespace tm_lite
         }
         else if (cmdId == kCmdResetDblClickExe)
         {
-            m_config.double_click_exe = RuntimeConfig::GetDefaultDoubleClickExe();
-            m_config.Save();
+            const std::wstring defaultExe = RuntimeConfig::GetDefaultDoubleClickExe();
+            if (m_engine)
+            {
+                m_engine->SetDoubleClickExe(defaultExe);
+            }
+            else
+            {
+                m_config.double_click_exe = defaultExe;
+                RuntimeConfig::SaveDoubleClickExe(defaultExe);
+            }
             return true;
         }
         else if (cmdId == kCmdExit)

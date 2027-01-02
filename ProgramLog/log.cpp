@@ -55,7 +55,7 @@ void Log::Initialize(const std::optional<std::filesystem::path> &storageFolder)
 	auto expected = InitStatus::NotInitialized;
 	if (s_LogInitStatus.compare_exchange_strong(expected, InitStatus::Initializing))
 	{
-		auto defaultLogger = std::make_shared<spdlog::logger>("", std::make_shared<spdlog::sinks::windebug_sink_st>());
+		auto defaultLogger = std::make_shared<spdlog::logger>("", std::make_shared<spdlog::sinks::windebug_sink_mt>());
 
 		if (auto path = GetPath(storageFolder); !path.empty())
 		{

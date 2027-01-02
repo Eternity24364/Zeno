@@ -45,10 +45,10 @@ public:
 	void RegisterTaskbarBorder(InstanceHandle frameHandle, wux::Shapes::Shape element);
 	void UnregisterTaskbar(InstanceHandle frameHandle);
 
-	~TaskbarAppearanceService();
+	~TaskbarAppearanceService() noexcept;
 
 	static void InstallProxyStub();
-	static void UninstallProxyStub();
+	static void UninstallProxyStub() noexcept;
 
 private:
 	template<typename T>

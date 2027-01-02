@@ -260,6 +260,10 @@ std::shared_ptr<const std::vector<uint8_t>> readThumbnail(
                 logFailure(L"Thumbnail stream reached EOF prematurely");
                 return nullptr;
             }
+            if (chunk > remaining) {
+                logFailure(L"Thumbnail stream returned more bytes than remaining buffer");
+                return nullptr;
+            }
             stage = L"read-bytes";
             reader.ReadBytes(winrt::array_view<uint8_t>(buffer->data() + offset, chunk));
             offset += chunk;

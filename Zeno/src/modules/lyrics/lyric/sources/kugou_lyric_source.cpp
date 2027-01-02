@@ -122,6 +122,7 @@ bool kugouDownloadKrc(CURL* curl, const std::string& id, const std::string& acce
 } // namespace
 
 bool krcDecode(const std::string& b64, std::string& out) {
+    constexpr size_t kMaxInflatedBytes = 4 * 1024 * 1024;
     const std::string raw = base64Decode(b64);
     if (raw.size() <= 4 || raw.compare(0, 4, "krc1") != 0)
         return false;
@@ -143,9 +144,16 @@ bool krcDecode(const std::string& b64, std::string& out) {
         ret = inflate(&zs, Z_NO_FLUSH);
         if (ret != Z_OK && ret != Z_STREAM_END) {
             inflateEnd(&zs);
+            out.clear();
             return false;
         }
-        out.append(buf, sizeof(buf) - zs.avail_out);
+        const size_t produced = sizeof(buf) - zs.avail_out;
+        if (produced > kMaxInflatedBytes || out.size() > kMaxInflatedBytes - produced) {
+            inflateEnd(&zs);
+            out.clear();
+            return false;
+        }
+        out.append(buf, produced);
     }
     inflateEnd(&zs);
     return ret == Z_STREAM_END && !out.empty();

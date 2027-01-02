@@ -82,6 +82,7 @@ DetourTransaction::DetourTransaction() noexcept
 	}
 
 	FAIL_FAST_IF_WIN32_ERROR(DetourTransactionBegin());
+	m_IsTransacting = true;
 }
 
 void DetourTransaction::update_all_threads() noexcept
@@ -103,7 +104,10 @@ void DetourTransaction::update_all_threads() noexcept
 			if (thread.ProcessId == pid && thread.ThreadId != tid && (thread.Flags & PSS_THREAD_FLAGS_TERMINATED) != PSS_THREAD_FLAGS_TERMINATED)
 			{
 				unique_handle_failfast threadHandle(OpenThread(THREAD_QUERY_INFORMATION | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME, false, thread.ThreadId));
-				FAIL_FAST_LAST_ERROR_IF_NULL(threadHandle);
+				if (!threadHandle)
+				{
+					continue;
+				}
 
 				update_thread(std::move(threadHandle));
 			}
