@@ -1,9 +1,24 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <Windows.h>
+#include <iphlpapi.h>
+#include <netioapi.h>
+
 #include "monitor_engine.hpp"
 
 #include <powerbase.h>
 #include <algorithm>
 #include <cmath>
+#include <cwchar>
 #include <map>
+#include <unordered_set>
 
 #pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "pdh.lib")
@@ -22,6 +37,58 @@ namespace tm_lite
             ULONG MaxIdleState;
             ULONG CurrentIdleState;
         };
+
+        struct MibIfTable2Guard
+        {
+            PMIB_IF_TABLE2 ptr{ nullptr };
+            ~MibIfTable2Guard()
+            {
+                if (ptr)
+                    FreeMibTable(ptr);
+            }
+            MibIfTable2Guard() = default;
+            MibIfTable2Guard(const MibIfTable2Guard&) = delete;
+            MibIfTable2Guard& operator=(const MibIfTable2Guard&) = delete;
+        };
+
+        const MIB_IF_ROW2* FindRowByLuid(const MIB_IF_TABLE2* table, uint64_t luid) noexcept
+        {
+            if (!table || luid == 0)
+                return nullptr;
+            for (ULONG i = 0; i < table->NumEntries; ++i)
+            {
+                if (table->Table[i].InterfaceLuid.Value == luid)
+                    return &table->Table[i];
+            }
+            return nullptr;
+        }
+
+        std::wstring SafeWideDescription(const WCHAR (&buf)[IF_MAX_STRING_SIZE + 1])
+        {
+            return std::wstring(buf, wcsnlen(buf, IF_MAX_STRING_SIZE + 1));
+        }
+
+        int PickBestAdapterIndex(const std::vector<NetworkAdapterItem>& adapters, const MIB_IF_TABLE2* table) noexcept
+        {
+            int bestIdx = 0;
+            bool foundUp = false;
+            uint64_t maxBytes = 0;
+            for (size_t i = 0; i < adapters.size(); ++i)
+            {
+                const MIB_IF_ROW2* row = FindRowByLuid(table, adapters[i].luid);
+                if (row && row->OperStatus == IfOperStatusUp)
+                {
+                    const uint64_t total = row->InOctets + row->OutOctets;
+                    if (!foundUp || total > maxBytes)
+                    {
+                        foundUp = true;
+                        maxBytes = total;
+                        bestIdx = static_cast<int>(i);
+                    }
+                }
+            }
+            return bestIdx;
+        }
 
         int64_t DiffFileTime(const FILETIME& prev, const FILETIME& curr) noexcept
         {
@@ -103,8 +170,10 @@ namespace tm_lite
     void MonitorEngine::FlushHistoryAndBackup()
     {
         std::lock_guard<std::mutex> lock(m_dataMutex);
-        m_history.SaveFull();
-        m_history.BackupFile();
+        if (m_history.SaveFull())
+        {
+            m_history.BackupFile();
+        }
     }
 
     MonitorSnapshot MonitorEngine::GetSnapshot() const
@@ -122,7 +191,7 @@ namespace tm_lite
     void MonitorEngine::ReloadConfig()
     {
         std::lock_guard<std::mutex> lock(m_dataMutex);
-        const std::string prevSelected = m_config.selected_adapter_name;
+        const std::wstring prevSelected = m_config.selected_adapter_name;
         const bool prevAuto = m_config.auto_select_adapter;
         m_config.Load();
         if (m_config.auto_select_adapter && prevAuto && !prevSelected.empty())
@@ -174,6 +243,7 @@ namespace tm_lite
             m_config.auto_select_adapter = true;
             m_config.select_all_adapters = false;
             AutoSelectLocked();
+            m_connectionChanged = true;
             m_config.Save();
         }
         if (m_wakeEvent) SetEvent(m_wakeEvent);
@@ -198,7 +268,8 @@ namespace tm_lite
             if (index >= 0 && index < static_cast<int>(m_adapters.size()))
             {
                 m_selectedAdapter = index;
-                m_preferredAdapterName = m_adapters[index].if_table_descr;
+                m_selectedLuid = m_adapters[index].luid;
+                m_preferredAdapterName = m_adapters[index].description;
                 m_config.selected_adapter_name = m_preferredAdapterName;
                 m_config.auto_select_adapter = false;
                 m_config.select_all_adapters = false;
@@ -381,10 +452,13 @@ namespace tm_lite
             if (rolledOver)
             {
                 m_lastSavedInit = false;
-                m_history.SaveFull();
+                if (m_history.SaveFull())
+                {
+                    m_history.BackupFile();
+                }
             }
 
-            // Incremental history save every 30 seconds if >= 10 MB changed
+            // Periodic atomic full save every 30 seconds if >= 10 MB changed
             if (m_tickCount % FixedConfig::kHistorySaveIntervalSec == FixedConfig::kHistorySaveIntervalSec - 1)
             {
                 const uint64_t currentKB = m_history.GetTodayTotalKBytes();
@@ -395,8 +469,10 @@ namespace tm_lite
                 }
                 else if (currentKB >= m_lastSavedTodayKB && (currentKB - m_lastSavedTodayKB) >= FixedConfig::kHistorySaveThresholdKB)
                 {
-                    m_history.SaveTodayOnly();
-                    m_lastSavedTodayKB = currentKB;
+                    if (m_history.SaveFull())
+                    {
+                        m_lastSavedTodayKB = currentKB;
+                    }
                 }
             }
 
@@ -424,148 +500,191 @@ namespace tm_lite
 
     void MonitorEngine::InitConnectionsLocked()
     {
-        DWORD dwSize = sizeof(MIB_IFTABLE);
-        m_ifTableBuf.resize(dwSize);
-        auto* table = reinterpret_cast<MIB_IFTABLE*>(m_ifTableBuf.data());
-        DWORD rtn = GetIfTable(table, &dwSize, FALSE);
-        if (rtn == ERROR_INSUFFICIENT_BUFFER)
-        {
-            m_ifTableBuf.resize(dwSize);
-            table = reinterpret_cast<MIB_IFTABLE*>(m_ifTableBuf.data());
-            rtn = GetIfTable(table, &dwSize, FALSE);
-        }
-        if (rtn != NO_ERROR)
+        MibIfTable2Guard tableGuard;
+        if (GetIfTable2(&tableGuard.ptr) != NO_ERROR || !tableGuard.ptr)
             return;
+        const MIB_IF_TABLE2* table = tableGuard.ptr;
+        m_lastInterfaceCount = table->NumEntries;
 
-        // Enumerate active IP adapters via GetAdaptersInfo (matching TrafficMonitor default show_all_interface=false)
-        m_adapters.clear();
-        ULONG bufLen = sizeof(IP_ADAPTER_INFO);
-        std::vector<BYTE> adapterBuf(bufLen);
-        auto* pAdapterInfo = reinterpret_cast<PIP_ADAPTER_INFO>(adapterBuf.data());
-        DWORD adapterRtn = GetAdaptersInfo(pAdapterInfo, &bufLen);
-        if (adapterRtn == ERROR_BUFFER_OVERFLOW)
+        // Collect active IP adapter LUIDs via GetAdaptersAddresses so only real network adapters
+        // (Ethernet, Wi-Fi, VPN/TUN, etc.) are listed, excluding NDIS filter shims & loopback.
+        std::unordered_set<uint64_t> activeAdapterLuids;
+        ULONG bufLen = 16 * 1024;
+        std::vector<BYTE> adapterBuf;
+        DWORD adapterRtn = ERROR_BUFFER_OVERFLOW;
+        for (int attempt = 0; attempt < 3 && adapterRtn == ERROR_BUFFER_OVERFLOW; ++attempt)
         {
             adapterBuf.resize(bufLen);
-            pAdapterInfo = reinterpret_cast<PIP_ADAPTER_INFO>(adapterBuf.data());
-            adapterRtn = GetAdaptersInfo(pAdapterInfo, &bufLen);
+            adapterRtn = GetAdaptersAddresses(
+                AF_UNSPEC,
+                GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+                nullptr,
+                reinterpret_cast<PIP_ADAPTER_ADDRESSES>(adapterBuf.data()),
+                &bufLen);
         }
-        if (adapterRtn == ERROR_SUCCESS)
+        if (adapterRtn == ERROR_SUCCESS && !adapterBuf.empty())
         {
-            for (PIP_ADAPTER_INFO cur = pAdapterInfo; cur != nullptr; cur = cur->Next)
+            for (PIP_ADAPTER_ADDRESSES cur = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(adapterBuf.data());
+                 cur != nullptr;
+                 cur = cur->Next)
             {
-                NetworkAdapterItem item;
-                item.description = cur->Description ? cur->Description : "";
-                int idx = FindInIfTable(item.description, table);
-                if (idx < 0)
-                    idx = FindInIfTableFuzzy(item.description, table);
-                if (idx >= 0 && static_cast<DWORD>(idx) < table->dwNumEntries)
+                if (cur->IfType != IF_TYPE_SOFTWARE_LOOPBACK && cur->Luid.Value != 0)
                 {
-                    item.if_index = idx;
-                    item.if_table_descr = reinterpret_cast<const char*>(table->table[idx].bDescr);
-                    m_adapters.push_back(std::move(item));
+                    activeAdapterLuids.insert(cur->Luid.Value);
                 }
             }
+        }
+
+        const uint64_t prevSelectedLuid = m_selectedLuid;
+        m_adapters.clear();
+        std::unordered_set<uint64_t> seenLuids;
+        const bool hasAdapterFilter = !activeAdapterLuids.empty();
+        for (ULONG i = 0; i < table->NumEntries; ++i)
+        {
+            const MIB_IF_ROW2& row = table->Table[i];
+            if (row.InterfaceLuid.Value == 0)
+                continue;
+            if (row.InterfaceAndOperStatusFlags.FilterInterface != 0)
+                continue;
+            if (row.Type == IF_TYPE_SOFTWARE_LOOPBACK)
+                continue;
+            if (hasAdapterFilter)
+            {
+                if (!activeAdapterLuids.contains(row.InterfaceLuid.Value))
+                    continue;
+            }
+            else if (row.OperStatus != IfOperStatusUp)
+            {
+                continue;
+            }
+            if (!seenLuids.insert(row.InterfaceLuid.Value).second)
+                continue;
+
+            NetworkAdapterItem item;
+            item.luid = row.InterfaceLuid.Value;
+            item.description = SafeWideDescription(row.Description);
+            if (!item.description.empty())
+            {
+                m_adapters.push_back(std::move(item));
+            }
+        }
+
+        if (m_adapters.empty())
+        {
+            m_selectedAdapter = 0;
+            m_selectedLuid = 0;
+            m_connectionChanged = true;
+            return;
         }
 
         if (m_config.auto_select_adapter)
         {
-            AutoSelectLocked();
+            m_selectedAdapter = PickBestAdapterIndex(m_adapters, table);
+            m_selectedLuid = m_adapters[m_selectedAdapter].luid;
+            m_config.selected_adapter_name = m_adapters[m_selectedAdapter].description;
         }
         else
         {
-            m_selectedAdapter = 0;
-            for (size_t i = 0; i < m_adapters.size(); ++i)
+            m_selectedAdapter = -1;
+            if (prevSelectedLuid != 0)
             {
-                if (m_adapters[i].if_table_descr == m_preferredAdapterName)
+                for (size_t i = 0; i < m_adapters.size(); ++i)
                 {
-                    m_selectedAdapter = static_cast<int>(i);
-                    break;
+                    if (m_adapters[i].luid == prevSelectedLuid &&
+                        (m_preferredAdapterName.empty() || m_adapters[i].description == m_preferredAdapterName))
+                    {
+                        m_selectedAdapter = static_cast<int>(i);
+                        break;
+                    }
                 }
             }
+            if (m_selectedAdapter < 0 && !m_preferredAdapterName.empty())
+            {
+                for (size_t i = 0; i < m_adapters.size(); ++i)
+                {
+                    if (m_adapters[i].description == m_preferredAdapterName)
+                    {
+                        m_selectedAdapter = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
+            if (m_selectedAdapter < 0)
+                m_selectedAdapter = 0;
+
+            m_selectedLuid = m_adapters[m_selectedAdapter].luid;
+            m_config.selected_adapter_name = m_adapters[m_selectedAdapter].description;
         }
 
-        if (m_selectedAdapter < 0 || m_selectedAdapter >= static_cast<int>(m_adapters.size()))
-            m_selectedAdapter = 0;
-
-        if (!m_adapters.empty())
-            m_config.selected_adapter_name = m_adapters[m_selectedAdapter].if_table_descr;
-
-        m_connectionChanged = true;
+        if (m_config.select_all_adapters || m_selectedLuid != prevSelectedLuid)
+            m_connectionChanged = true;
     }
 
     void MonitorEngine::AutoSelectLocked()
     {
         m_selectedAdapter = 0;
-        if (m_adapters.empty() || m_ifTableBuf.size() < sizeof(MIB_IFTABLE))
-            return;
-
-        const auto* table = reinterpret_cast<const MIB_IFTABLE*>(m_ifTableBuf.data());
-        uint64_t maxBytes = 0;
-        for (size_t i = 0; i < m_adapters.size(); ++i)
+        if (m_adapters.empty())
         {
-            const int idx = m_adapters[i].if_index;
-            if (idx >= 0 && static_cast<DWORD>(idx) < table->dwNumEntries)
-            {
-                const auto& row = table->table[idx];
-                if (row.dwOperStatus == IF_OPER_STATUS_OPERATIONAL)
-                {
-                    const uint64_t total = static_cast<uint64_t>(row.dwInOctets) + static_cast<uint64_t>(row.dwOutOctets);
-                    if (total > maxBytes)
-                    {
-                        maxBytes = total;
-                        m_selectedAdapter = static_cast<int>(i);
-                    }
-                }
-            }
+            m_selectedLuid = 0;
+            return;
         }
 
-        m_config.selected_adapter_name = m_adapters[m_selectedAdapter].if_table_descr;
-        m_connectionChanged = true;
+        MibIfTable2Guard tableGuard;
+        if (GetIfTable2(&tableGuard.ptr) != NO_ERROR || !tableGuard.ptr)
+            return;
+
+        const uint64_t prevLuid = m_selectedLuid;
+        m_selectedAdapter = PickBestAdapterIndex(m_adapters, tableGuard.ptr);
+        m_selectedLuid = m_adapters[m_selectedAdapter].luid;
+        m_config.selected_adapter_name = m_adapters[m_selectedAdapter].description;
+        if (m_selectedLuid != prevLuid)
+            m_connectionChanged = true;
     }
 
     void MonitorEngine::SampleNetworkLocked(uint64_t& outUpSpeed, uint64_t& outDownSpeed, uint64_t& outUpDelta, uint64_t& outDownDelta)
     {
         outUpSpeed = outDownSpeed = outUpDelta = outDownDelta = 0;
-        if (m_ifTableBuf.size() < sizeof(MIB_IFTABLE))
+        if (m_adapters.empty())
             InitConnectionsLocked();
-        if (m_ifTableBuf.size() < sizeof(MIB_IFTABLE))
+        if (m_adapters.empty())
             return;
 
-        DWORD dwSize = static_cast<DWORD>(m_ifTableBuf.size());
-        auto* table = reinterpret_cast<MIB_IFTABLE*>(m_ifTableBuf.data());
-        DWORD rtn = GetIfTable(table, &dwSize, FALSE);
-        if (rtn == ERROR_INSUFFICIENT_BUFFER)
-        {
-            InitConnectionsLocked();
+        MibIfTable2Guard tableGuard;
+        if (GetIfTable2(&tableGuard.ptr) != NO_ERROR || !tableGuard.ptr)
             return;
-        }
-        if (rtn != NO_ERROR)
-            return;
+        const MIB_IF_TABLE2* table = tableGuard.ptr;
 
         uint64_t inBytes = 0;
         uint64_t outBytes = 0;
+        bool selectedMissing = false;
         if (!m_config.select_all_adapters)
         {
-            if (m_selectedAdapter >= 0 && m_selectedAdapter < static_cast<int>(m_adapters.size()))
+            if (const MIB_IF_ROW2* row = FindRowByLuid(table, m_selectedLuid))
             {
-                const int idx = m_adapters[m_selectedAdapter].if_index;
-                if (idx >= 0 && static_cast<DWORD>(idx) < table->dwNumEntries)
-                {
-                    inBytes = table->table[idx].dwInOctets;
-                    outBytes = table->table[idx].dwOutOctets;
-                }
+                inBytes = row->InOctets;
+                outBytes = row->OutOctets;
+            }
+            else
+            {
+                selectedMissing = true;
             }
         }
         else
         {
             for (const auto& adapter : m_adapters)
             {
-                if (adapter.if_index >= 0 && static_cast<DWORD>(adapter.if_index) < table->dwNumEntries)
+                if (const MIB_IF_ROW2* row = FindRowByLuid(table, adapter.luid))
                 {
-                    inBytes += table->table[adapter.if_index].dwInOctets;
-                    outBytes += table->table[adapter.if_index].dwOutOctets;
+                    inBytes += row->InOctets;
+                    outBytes += row->OutOctets;
                 }
             }
+        }
+
+        if (selectedMissing)
+        {
+            InitConnectionsLocked();
+            return;
         }
 
         if ((inBytes == 0 && outBytes == 0) || (m_lastInBytes == 0 && m_lastOutBytes == 0) ||
@@ -594,7 +713,7 @@ namespace tm_lite
         m_lastOutBytes = outBytes;
 
         // Auto re-select if 30 consecutive seconds of zero traffic
-        if (m_config.auto_select_adapter)
+        if (m_config.auto_select_adapter && !m_config.select_all_adapters)
         {
             if (outDownDelta == 0 && outUpDelta == 0)
                 ++m_zeroSpeedCount;
@@ -603,7 +722,12 @@ namespace tm_lite
 
             if (m_zeroSpeedCount >= 30)
             {
-                AutoSelectLocked();
+                const uint64_t prevLuid = m_selectedLuid;
+                m_selectedAdapter = PickBestAdapterIndex(m_adapters, table);
+                m_selectedLuid = m_adapters[m_selectedAdapter].luid;
+                m_config.selected_adapter_name = m_adapters[m_selectedAdapter].description;
+                if (m_selectedLuid != prevLuid)
+                    m_connectionChanged = true;
                 m_zeroSpeedCount = 0;
             }
         }
@@ -611,30 +735,12 @@ namespace tm_lite
         // Periodically detect adapter topology changes (every 3s)
         if (m_tickCount % 3 == 2)
         {
-            DWORD ifCount = 0;
-            if (GetNumberOfInterfaces(&ifCount) == NO_ERROR)
+            if (m_lastInterfaceCount != static_cast<ULONG>(-1) && table->NumEntries != m_lastInterfaceCount)
             {
-                if (m_lastInterfaceCount != static_cast<DWORD>(-1) && ifCount != m_lastInterfaceCount)
-                {
-                    m_lastInterfaceCount = ifCount;
-                    InitConnectionsLocked();
-                    return;
-                }
-                m_lastInterfaceCount = ifCount;
+                InitConnectionsLocked();
+                return;
             }
-
-            if (!m_adapters.empty() && m_selectedAdapter >= 0 && m_selectedAdapter < static_cast<int>(m_adapters.size()))
-            {
-                const int idx = m_adapters[m_selectedAdapter].if_index;
-                if (idx >= 0 && static_cast<DWORD>(idx) < table->dwNumEntries)
-                {
-                    std::string curDescr = reinterpret_cast<const char*>(table->table[idx].bDescr);
-                    if (curDescr != m_config.selected_adapter_name)
-                    {
-                        InitConnectionsLocked();
-                    }
-                }
-            }
+            m_lastInterfaceCount = table->NumEntries;
         }
     }
 
@@ -705,69 +811,5 @@ namespace tm_lite
         // Multi-queue NVMe/RAID disks can report idle > 100%
         idleTime = std::clamp(idleTime, 0.0, 100.0);
         return std::clamp(static_cast<int>((100.0 - idleTime) + 0.5), 0, 100);
-    }
-
-    int MonitorEngine::FindInIfTable(const std::string& descr, const MIB_IFTABLE* table)
-    {
-        for (DWORD i = 0; i < table->dwNumEntries; ++i)
-        {
-            if (descr == reinterpret_cast<const char*>(table->table[i].bDescr))
-                return static_cast<int>(i);
-        }
-        return -1;
-    }
-
-    int MonitorEngine::FindInIfTableFuzzy(const std::string& descr, const MIB_IFTABLE* table)
-    {
-        for (DWORD i = 0; i < table->dwNumEntries; ++i)
-        {
-            std::string cur = reinterpret_cast<const char*>(table->table[i].bDescr);
-            if (cur.size() >= descr.size())
-            {
-                if (cur.find(descr) != std::string::npos)
-                    return static_cast<int>(i);
-            }
-            else if (descr.find(cur) != std::string::npos)
-            {
-                return static_cast<int>(i);
-            }
-        }
-
-        double bestSim = 0.0;
-        int bestIdx = -1;
-        for (DWORD i = 0; i < table->dwNumEntries; ++i)
-        {
-            std::string cur = reinterpret_cast<const char*>(table->table[i].bDescr);
-            double sim = StringSimilarity(cur, descr);
-            if (sim > bestSim)
-            {
-                bestSim = sim;
-                bestIdx = static_cast<int>(i);
-            }
-        }
-        return bestIdx;
-    }
-
-    double MonitorEngine::StringSimilarity(const std::string& a, const std::string& b)
-    {
-        const size_t n = a.size();
-        const size_t m = b.size();
-        if (n == 0 || m == 0)
-            return 0.0;
-
-        std::vector<size_t> prev(m + 1), curr(m + 1);
-        for (size_t j = 0; j <= m; ++j) prev[j] = j;
-        for (size_t i = 1; i <= n; ++i)
-        {
-            curr[0] = i;
-            for (size_t j = 1; j <= m; ++j)
-            {
-                size_t cost = (a[i - 1] == b[j - 1]) ? 0 : 1;
-                curr[j] = std::min({ prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost });
-            }
-            std::swap(prev, curr);
-        }
-        const size_t maxLen = std::max(n, m);
-        return 1.0 - static_cast<double>(prev[m]) / static_cast<double>(maxLen);
     }
 }

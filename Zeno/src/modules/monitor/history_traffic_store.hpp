@@ -38,13 +38,10 @@ namespace tm_lite
         // Loads history_traffic.dat and automatically recovers from .bak if needed.
         void LoadWithBackupRecovery();
 
-        // Incremental save: updates line 1 (lines count) and line 2 (today) only.
-        void SaveTodayOnly() const;
+        // Atomic full rewrite of all records (temp file -> flush -> MoveFileExW).
+        bool SaveFull() const;
 
-        // Full rewrite of all records.
-        void SaveFull() const;
-
-        // Copies history_traffic.dat -> history_traffic.dat.bak.
+        // Atomically copies history_traffic.dat -> history_traffic.dat.bak.
         void BackupFile() const;
 
         // Updates today's traffic with newly transferred bytes; handles midnight rollover automatically.
@@ -66,7 +63,7 @@ namespace tm_lite
         void Normalize();
         bool IsTodayCurrent() const;
         static HistoryTrafficRecord MakeTodayEmpty();
-        static void WriteRecord(std::ofstream& file, const HistoryTrafficRecord& rec);
+        static void AppendRecord(std::string& out, const HistoryTrafficRecord& rec);
 
         std::wstring m_filePath;
         HistoryTrafficRecord m_today{};
