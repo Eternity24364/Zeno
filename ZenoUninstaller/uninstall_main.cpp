@@ -53,7 +53,7 @@ namespace
     struct Options
     {
         bool silent = false;
-        bool elevatedConfirmed = false;
+        bool machineCleanup = false;
         bool noRestartExplorer = false;
         bool tempSelfDelete = false;
         std::wstring explicitDir;
@@ -103,6 +103,7 @@ namespace
         int filesOrDirsRemoved = 0;
         bool scheduledSelfDelete = false;
         std::vector<std::wstring> deferredRebootPaths;
+        std::vector<std::wstring> failedPaths;
         std::vector<std::wstring> warnings;
     };
 
@@ -268,6 +269,26 @@ namespace
         return false;
     }
 
+    // 用版本资源确认是本项目的 Zeno.exe，避免误伤同名程序。
+    bool IsOurZenoExe(const fs::path& exe)
+    {
+        DWORD ignored = 0;
+        const DWORD size = GetFileVersionInfoSizeW(exe.c_str(), &ignored);
+        if (size == 0)
+            return false;
+        std::vector<BYTE> data(size);
+        if (!GetFileVersionInfoW(exe.c_str(), 0, size, data.data()))
+            return false;
+        const auto matches = [&](const wchar_t* key, const wchar_t* expected) {
+            void* value = nullptr;
+            UINT len = 0;
+            const std::wstring query = std::wstring(L"\\StringFileInfo\\040904b0\\") + key;
+            return VerQueryValueW(data.data(), query.c_str(), &value, &len) && len > 0 &&
+                   _wcsicmp(static_cast<const wchar_t*>(value), expected) == 0;
+        };
+        return matches(L"CompanyName", L"Zeno") && matches(L"OriginalFilename", L"Zeno.exe");
+    }
+
     bool LooksLikeZenoDir(const fs::path& dir)
     {
         std::error_code ec;
@@ -275,21 +296,10 @@ namespace
             return false;
         if (ContainsI(dir.wstring(), L"\\WindowsApps\\"))
             return false;
-        const wchar_t* markers[] = {
-            L"Zeno.exe",
-            L"ExplorerTAP.dll",
-            L"ExplorerHooks.dll",
-            L"TrafficMonitorLite.ini",
-            L"history_traffic.dat",
-        };
-        for (const wchar_t* m : markers)
-        {
-            if (fs::exists(dir / m, ec))
-                return true;
-        }
-        if (fs::exists(dir / L"plugins" / L"kugou-timeline.exe", ec))
-            return true;
-        return false;
+        if (fs::exists(dir / L"Zeno.exe", ec))
+            return IsOurZenoExe(dir / L"Zeno.exe");
+        // 其他特征文件与上游软件同名，只认 Zeno 自己的日志
+        return fs::exists(dir / L"logs" / L"zeno.log", ec);
     }
 
     void AddUniqueDir(std::vector<fs::path>& dirs, const fs::path& candidate)
@@ -383,6 +393,30 @@ namespace
         }
         CloseHandle(h);
         return out;
+    }
+
+    std::vector<DWORD> FindOurZenoPids()
+    {
+        std::vector<DWORD> result;
+        for (DWORD pid : FindProcessesByName(L"Zeno.exe"))
+        {
+            if (auto img = GetProcessImagePath(pid); img && IsOurZenoExe(*img))
+                result.push_back(pid);
+        }
+        return result;
+    }
+
+    // 插件与上游同名，只认位于 Zeno 目录 plugins\ 下的那一个。
+    std::vector<DWORD> FindOurPluginPids()
+    {
+        std::vector<DWORD> result;
+        for (DWORD pid : FindProcessesByName(L"kugou-timeline.exe"))
+        {
+            if (auto img = GetProcessImagePath(pid);
+                img && IsOurZenoExe(img->parent_path().parent_path() / L"Zeno.exe"))
+                result.push_back(pid);
+        }
+        return result;
     }
 
     std::vector<DWORD> FindCurrentSessionExplorerPids()
@@ -643,6 +677,18 @@ namespace
         return target;
     }
 
+    bool IsOurShortcutTarget(const fs::path& target)
+    {
+        if (_wcsicmp(target.filename().c_str(), L"Zeno.exe") != 0)
+            return false;
+        if (ContainsI(target.wstring(), L"\\WindowsApps\\Zeno_"))
+            return true;
+        std::error_code ec;
+        if (fs::exists(target, ec))
+            return IsOurZenoExe(target);
+        return fs::exists(target.parent_path() / L"logs" / L"zeno.log", ec);
+    }
+
     void ScanShortcutsInDir(const fs::path& dir, int maxDepth, std::vector<fs::path>& out)
     {
         std::error_code ec;
@@ -663,7 +709,7 @@ namespace
                 continue;
             if (auto target = ResolveShortcutTarget(p))
             {
-                if (_wcsicmp(target->filename().c_str(), L"Zeno.exe") == 0)
+                if (IsOurShortcutTarget(*target))
                     out.push_back(NormalizePath(p));
             }
         }
@@ -790,7 +836,7 @@ namespace
             }
         }
 
-        const auto zenoPids = FindProcessesByName(L"Zeno.exe");
+        const auto zenoPids = FindOurZenoPids();
         scan.zenoRunning = !zenoPids.empty();
         for (DWORD pid : zenoPids)
         {
@@ -801,7 +847,7 @@ namespace
                     AddUniqueDir(scan.portableDirs, runDir);
             }
         }
-        scan.kugouPluginRunning = !FindProcessesByName(L"kugou-timeline.exe").empty();
+        scan.kugouPluginRunning = !FindOurPluginPids().empty();
 
         // 2. MSIX
         DetectMsixInstallations(scan);
@@ -1084,8 +1130,7 @@ namespace
         // Wait up to 4s for graceful shutdown
         for (int i = 0; i < 40; ++i)
         {
-            if (FindProcessesByName(L"Zeno.exe").empty() &&
-                FindProcessesByName(L"kugou-timeline.exe").empty())
+            if (FindOurZenoPids().empty() && FindOurPluginPids().empty())
             {
                 return hadAny;
             }
@@ -1093,18 +1138,18 @@ namespace
         }
 
         // 2. Force-terminate any remaining Zeno / plugin processes
-        for (const wchar_t* procName : { L"Zeno.exe", L"kugou-timeline.exe" })
+        std::vector<DWORD> remaining = FindOurZenoPids();
+        const auto plugins = FindOurPluginPids();
+        remaining.insert(remaining.end(), plugins.begin(), plugins.end());
+        for (DWORD pid : remaining)
         {
-            for (DWORD pid : FindProcessesByName(procName))
+            hadAny = true;
+            HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pid);
+            if (h)
             {
-                hadAny = true;
-                HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pid);
-                if (h)
-                {
-                    TerminateProcess(h, 0);
-                    WaitForSingleObject(h, 2000);
-                    CloseHandle(h);
-                }
+                TerminateProcess(h, 0);
+                WaitForSingleObject(h, 2000);
+                CloseHandle(h);
             }
         }
         return hadAny;
@@ -1238,12 +1283,12 @@ namespace
 
         std::vector<std::wstring> toDelete;
         DWORD idx = 0;
-        wchar_t valName[1024]{};
-        DWORD valLen = static_cast<DWORD>(std::size(valName));
-        while (RegEnumValueW(hKey, idx++, valName, &valLen, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS)
+        std::vector<wchar_t> valName(16384);
+        DWORD valLen = static_cast<DWORD>(valName.size());
+        while (RegEnumValueW(hKey, idx++, valName.data(), &valLen, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS)
         {
-            const std::wstring name(valName, valLen);
-            valLen = static_cast<DWORD>(std::size(valName));
+            const std::wstring name(valName.data(), valLen);
+            valLen = static_cast<DWORD>(valName.size());
             for (const auto& needle : needles)
             {
                 if (ContainsI(name, needle))
@@ -1262,6 +1307,15 @@ namespace
         }
         RegCloseKey(hKey);
         return removed;
+    }
+
+    // 登记重启删除需要管理员权限，失败时如实记录。
+    void DeferDelete(const std::wstring& path, UninstallReport& report)
+    {
+        if (MoveFileExW(path.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT))
+            report.deferredRebootPaths.push_back(path);
+        else
+            report.failedPaths.push_back(path);
     }
 
     void CleanPortableDirectory(const fs::path& dir, const fs::path& selfExe, UninstallReport& report)
@@ -1292,8 +1346,7 @@ namespace
                 }
                 else
                 {
-                    MoveFileExW(p.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-                    report.deferredRebootPaths.push_back(p.wstring());
+                    DeferDelete(p.wstring(), report);
                 }
             }
         }
@@ -1318,8 +1371,7 @@ namespace
                 ++report.filesOrDirsRemoved;
             else
             {
-                MoveFileExW(kugouExe.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-                report.deferredRebootPaths.push_back(kugouExe.wstring());
+                DeferDelete(kugouExe.wstring(), report);
             }
         }
         if (fs::exists(pluginsDir, ec) && RemoveDirectoryW(pluginsDir.c_str()))
@@ -1341,12 +1393,11 @@ namespace
         if (fs::exists(fallbackLyrics, ec))
         {
             std::vector<std::wstring> failed;
-            RemoveDirectoryTreeRobust(fallbackLyrics, failed);
-            ++report.filesOrDirsRemoved;
+            if (RemoveDirectoryTreeRobust(fallbackLyrics, failed))
+                ++report.filesOrDirsRemoved;
             for (auto& fp : failed)
             {
-                MoveFileExW(fp.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-                report.deferredRebootPaths.push_back(std::move(fp));
+                DeferDelete(fp, report);
             }
         }
 
@@ -1405,6 +1456,48 @@ namespace
         }
     }
 
+    // 在提权子进程中运行：只处理机器级项目，不碰 HKCU / AppData。
+    void RunMachineCleanup()
+    {
+        for (const wchar_t* storeName : { L"Root", L"TrustedPeople" })
+            ScanOrDeleteCertsInStore(true, storeName, true);
+
+        RunHiddenPowerShell(
+            L"Get-AppxPackage -AllUsers -Name 'Zeno' | Where-Object { $_.Publisher -eq 'CN=Zeno' -or $_.PackageFamilyName -eq 'Zeno_14nvv5dpn6gt6' } | "
+            L"Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue;"
+            L" Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq 'Zeno' } | "
+            L"Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null;");
+
+        std::vector<fs::path> shortcuts;
+        if (auto desktop = GetKnownFolder(FOLDERID_PublicDesktop))
+            ScanShortcutsInDir(*desktop, 0, shortcuts);
+        if (auto programs = GetKnownFolder(FOLDERID_CommonPrograms))
+            ScanShortcutsInDir(*programs, 2, shortcuts);
+        for (const auto& lnk : shortcuts)
+            RemoveFileWithRetry(lnk, 3, 100);
+    }
+
+    // 返回 false 表示用户拒绝 UAC 或子进程启动失败。
+    bool RunElevatedMachineCleanup()
+    {
+        const fs::path selfExe = GetSelfExePath();
+        if (selfExe.empty())
+            return false;
+
+        SHELLEXECUTEINFOW sei{};
+        sei.cbSize = sizeof(sei);
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+        sei.lpVerb = L"runas";
+        sei.lpFile = selfExe.c_str();
+        sei.lpParameters = L"--machine-cleanup";
+        sei.nShow = SW_HIDE;
+        if (!ShellExecuteExW(&sei) || !sei.hProcess)
+            return false;
+        WaitForSingleObject(sei.hProcess, INFINITE);
+        CloseHandle(sei.hProcess);
+        return true;
+    }
+
     UninstallReport ExecuteUninstall(const ScanResult& scan, const Options& opt)
     {
         UninstallReport report;
@@ -1414,6 +1507,14 @@ namespace
         // Release directory handle on selfDir immediately
         if (!tempDir.empty())
             SetCurrentDirectoryW(tempDir.c_str());
+
+        const auto countMachineCerts = [] {
+            int count = 0;
+            for (const wchar_t* storeName : { L"Root", L"TrustedPeople" })
+                count += ScanOrDeleteCertsInStore(true, storeName, false);
+            return count;
+        };
+        const int machineCertsBefore = countMachineCerts();
 
         // Step 1: Stop Zeno.exe (graceful first, then terminate) & kugou-timeline.exe
         report.closedProcesses = StopZenoProcesses();
@@ -1453,12 +1554,11 @@ namespace
             if (fs::exists(pkgDir, ec))
             {
                 std::vector<std::wstring> failed;
-                RemoveDirectoryTreeRobust(pkgDir, failed);
-                ++report.filesOrDirsRemoved;
+                if (RemoveDirectoryTreeRobust(pkgDir, failed))
+                    ++report.filesOrDirsRemoved;
                 for (auto& fp : failed)
                 {
-                    MoveFileExW(fp.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-                    report.deferredRebootPaths.push_back(std::move(fp));
+                    DeferDelete(fp, report);
                 }
             }
         }
@@ -1469,6 +1569,10 @@ namespace
             if (fs::exists(aliasExe, ec) && RemoveFileWithRetry(aliasExe, 3, 100))
                 ++report.filesOrDirsRemoved;
         }
+
+        // 此时 Zeno 已退出、注入模块已处理，再让子进程做机器级清理
+        if (!opt.silent && !IsElevated() && !scan.machineCerts.empty())
+            RunElevatedMachineCleanup();
 
         // Step 4: Remove self-signed code-signing certificate (CN=Zeno)
         for (const wchar_t* storeName : { L"Root", L"TrustedPeople" })
@@ -1489,8 +1593,14 @@ namespace
             }
             else
             {
-                report.certsSkippedNeedAdmin += static_cast<int>(scan.machineCerts.size());
-                report.warnings.push_back(L"未以管理员身份运行，本地计算机存储中的 Zeno 自签名证书未删除。");
+                // 提权子进程可能已删除证书，以实际剩余情况为准
+                const int remaining = countMachineCerts();
+                report.certsRemoved += machineCertsBefore - remaining;
+                if (remaining > 0)
+                {
+                    report.certsSkippedNeedAdmin += remaining;
+                    report.warnings.push_back(L"本地计算机存储中的 Zeno 自签名证书未删除（需要管理员权限）。");
+                }
             }
         }
 
@@ -1546,8 +1656,7 @@ namespace
                 {
                     for (auto& fp : failed)
                     {
-                        MoveFileExW(fp.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-                        report.deferredRebootPaths.push_back(std::move(fp));
+                        DeferDelete(fp, report);
                     }
                 }
             }
@@ -1561,12 +1670,11 @@ namespace
             if (fs::exists(lyricsDir, ec))
             {
                 std::vector<std::wstring> failed;
-                RemoveDirectoryTreeRobust(lyricsDir, failed);
-                ++report.filesOrDirsRemoved;
+                if (RemoveDirectoryTreeRobust(lyricsDir, failed))
+                    ++report.filesOrDirsRemoved;
                 for (auto& fp : failed)
                 {
-                    MoveFileExW(fp.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-                    report.deferredRebootPaths.push_back(std::move(fp));
+                    DeferDelete(fp, report);
                 }
             }
         }
@@ -1646,8 +1754,6 @@ namespace
         std::wstring cmdLine = L"\"" + tempExe.wstring() + L"\" --temp-self-delete";
         if (opt.silent)
             cmdLine += L" --silent";
-        if (opt.elevatedConfirmed)
-            cmdLine += L" --elevated-confirmed";
         if (opt.noRestartExplorer)
             cmdLine += L" --no-restart-explorer";
         if (!opt.explicitDir.empty())
@@ -1812,7 +1918,9 @@ namespace
 
     void ShowCompletionDialog(const UninstallReport& report)
     {
-        std::wstring summary = L"Zeno 已从您的计算机中彻底移除。\n";
+        std::wstring summary = report.failedPaths.empty() && report.deferredRebootPaths.empty()
+            ? L"Zeno 已从您的计算机中移除。\n"
+            : L"Zeno 卸载已执行，仍有文件未立即删除。\n";
         summary += L"\n• 已清理文件与目录项：" + std::to_wstring(report.filesOrDirsRemoved);
         summary += L"\n• 已清理注册表与托盘缓存项：" + std::to_wstring(report.regItemsRemoved);
         if (report.msixRemoved > 0)
@@ -1838,6 +1946,15 @@ namespace
                       L" 个被系统占用的文件已登记在下次重启时自动删除。";
         }
 
+        if (!report.failedPaths.empty())
+        {
+            footer += L"\n⚠ 以下项目删除失败，请关闭占用程序后手动删除：";
+            for (size_t i = 0; i < report.failedPaths.size() && i < 5; ++i)
+                footer += L"\n" + report.failedPaths[i];
+            if (report.failedPaths.size() > 5)
+                footer += L"\n等共 " + std::to_wstring(report.failedPaths.size()) + L" 项";
+        }
+
         TASKDIALOGCONFIG cfg{};
         cfg.cbSize = sizeof(cfg);
         cfg.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
@@ -1854,31 +1971,6 @@ namespace
             MessageBoxW(nullptr, (summary + (footer.empty() ? L"" : L"\n\n" + footer)).c_str(),
                         L"卸载 Zeno", MB_OK | MB_ICONINFORMATION);
         }
-    }
-
-    bool RelaunchElevated(const Options& opt)
-    {
-        const fs::path selfExe = GetSelfExePath();
-        if (selfExe.empty())
-            return false;
-
-        std::wstring params = L"--elevated-confirmed";
-        if (opt.silent)
-            params += L" --silent";
-        if (opt.noRestartExplorer)
-            params += L" --no-restart-explorer";
-        if (opt.tempSelfDelete)
-            params += L" --temp-self-delete";
-        if (!opt.explicitDir.empty())
-            params += L" --dir \"" + opt.explicitDir + L"\"";
-
-        SHELLEXECUTEINFOW sei{};
-        sei.cbSize = sizeof(sei);
-        sei.lpVerb = L"runas";
-        sei.lpFile = selfExe.c_str();
-        sei.lpParameters = params.c_str();
-        sei.nShow = opt.silent ? SW_HIDE : SW_SHOWNORMAL;
-        return ShellExecuteExW(&sei) != FALSE;
     }
 
     Options ParseCommandLine()
@@ -1898,9 +1990,9 @@ namespace
             {
                 opt.silent = true;
             }
-            else if (_wcsicmp(arg.data(), L"--elevated-confirmed") == 0)
+            else if (_wcsicmp(arg.data(), L"--machine-cleanup") == 0)
             {
-                opt.elevatedConfirmed = true;
+                opt.machineCleanup = true;
             }
             else if (_wcsicmp(arg.data(), L"--no-restart-explorer") == 0)
             {
@@ -1933,6 +2025,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 
     const Options opt = ParseCommandLine();
 
+    if (opt.machineCleanup)
+    {
+        if (IsElevated())
+            RunMachineCleanup();
+        if (SUCCEEDED(coHr))
+            CoUninitialize();
+        return 0;
+    }
+
     // When launched from MSIX (e.g. Start Menu "Uninstall Zeno"), trampoline to an
     // unpackaged copy in real %LOCALAPPDATA%\Temp before scanning or uninstalling.
     if (!opt.tempSelfDelete && IsRunningPackaged())
@@ -1948,7 +2049,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     const ScanResult scan = ScanSystem(opt);
     const bool needElevation = !scan.machineCerts.empty() && !IsElevated();
 
-    if (!opt.silent && !opt.elevatedConfirmed)
+    if (!opt.silent)
     {
         if (!ShowConfirmDialog(scan, needElevation))
         {
@@ -1957,29 +2058,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             if (SUCCEEDED(coHr))
                 CoUninitialize();
             return 0;
-        }
-        if (needElevation)
-        {
-            if (RelaunchElevated(opt))
-            {
-                if (SUCCEEDED(coHr))
-                    CoUninitialize();
-                return 0;
-            }
-            // User declined UAC: ask whether to continue non-elevated or abort
-            const int choice = MessageBoxW(
-                nullptr,
-                L"未获取管理员权限，无法自动删除「本地计算机」中的 Zeno 自签名证书。\n\n是否继续卸载其余所有文件与配置？",
-                L"卸载 Zeno",
-                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON1);
-            if (choice != IDYES)
-            {
-                if (opt.tempSelfDelete)
-                    ScheduleSelfDelete(GetSelfExePath());
-                if (SUCCEEDED(coHr))
-                    CoUninitialize();
-                return 0;
-            }
         }
     }
 
