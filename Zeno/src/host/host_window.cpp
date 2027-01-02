@@ -48,7 +48,6 @@ namespace zeno::host
 
 	HostWindow::~HostWindow() noexcept
 	{
-		KillTimer(handle(), kTimerMonitorReattach);
 		KillTimer(handle(), kTimerTrayRetry);
 		UnregisterHotKey(handle(), RESET_STATE_GLOBAL_HOTKEY_ID);
 		if (m_wtsRegistered)
@@ -64,11 +63,6 @@ namespace zeno::host
 		{
 			monitor->HandleTaskbarCreated();
 		}
-	}
-
-	void HostWindow::TryReattachMonitor()
-	{
-		ScheduleMonitorReattach();
 	}
 
 	LRESULT HostWindow::MessageHandler(UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -128,11 +122,6 @@ namespace zeno::host
 		switch (uMsg)
 		{
 		case WM_TIMER:
-			if (wParam == kTimerMonitorReattach)
-			{
-				TryReattachMonitor();
-				return 0;
-			}
 			if (wParam == kTimerTrayRetry)
 			{
 				if (IsShowing() || m_app.IsShuttingDown() || ++m_trayRetries > kMaxTrayRetries)

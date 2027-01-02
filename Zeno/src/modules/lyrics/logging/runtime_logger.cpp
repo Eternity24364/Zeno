@@ -6,9 +6,13 @@
 namespace runtime_log {
 
 void write(const std::wstring& message) {
+#ifndef NDEBUG
     if (!message.empty()) {
         spdlog::debug(L"[Lyrics] {}", message);
     }
+#else
+    (void)message;
+#endif
 }
 
 void writef(const wchar_t* fmt, ...) {

@@ -142,41 +142,6 @@ bool parseQqSongListFromLegacyJson(const std::string& body, std::vector<QqCandid
     }
 }
 
-bool extractQqIntroFromList(const nlohmann::json& list, const MatchQuery& q, QqSongIntro& out) {
-    if (!list.is_array())
-        return false;
-    int bestScore = kScoreThreshold - 1;
-    for (const auto& s : list) {
-        if (!s.is_object())
-            continue;
-        std::wstring singers;
-        if (s.contains("singer") && s["singer"].is_array()) {
-            for (const auto& sg : s["singer"]) {
-                if (!sg.is_object())
-                    continue;
-                if (!singers.empty())
-                    singers += L'/';
-                singers += toWide(sg.value("name", ""));
-            }
-        }
-        const std::wstring name = toWide(s.value("title", s.value("name", "")));
-        const int64_t intervalMs = static_cast<int64_t>(s.value("interval", 0)) * 1000;
-        const int score = scoreCandidate(q, name, singers, intervalMs);
-        if (score <= bestScore)
-            continue;
-        const auto album = s.value("album", nlohmann::json::object());
-        QqSongIntro intro;
-        intro.subtitle = toWide(s.value("subtitle", ""));
-        if (intro.subtitle.empty() && album.is_object())
-            intro.subtitle = toWide(album.value("subtitle", ""));
-        if (album.is_object())
-            intro.album = toWide(album.value("name", ""));
-        bestScore = score;
-        out = std::move(intro);
-    }
-    return bestScore >= kScoreThreshold;
-}
-
 } // namespace
 
 bool parseQqSearchV2Response(const std::string& body, std::vector<QqCandidate>& out,
@@ -278,32 +243,6 @@ bool parseQqDownloadResponse(const std::string& body, std::vector<LyricLine>& ou
     if (lines.empty())
         return false;
 
-    // 原文解析成功后，独立尝试解码同响应携带的翻译（contentts）与罗马音（contentroma），
-    // 任一辅助字段损坏只丢弃该辅助字段，不影响主歌词可用性。
-    const std::string rawTrans = xmlInnerText(body, "contentts");
-    if (!rawTrans.empty()) {
-        std::string decodedTrans;
-        if (decodeQqLyricPayload(rawTrans, decodedTrans)) {
-            std::vector<LyricLine> transLines = parseLrcText(decodedTrans);
-            if (transLines.empty())
-                parseQrcLyricsText(decodedTrans, transLines);
-            if (!transLines.empty())
-                attachSecondary(lines, transLines, true);
-        }
-    }
-
-    const std::string rawRoma = xmlInnerText(body, "contentroma");
-    if (!rawRoma.empty()) {
-        std::string decodedRoma;
-        if (decodeQqLyricPayload(rawRoma, decodedRoma)) {
-            std::vector<LyricLine> romaLines;
-            if (!parseQrcLyricsText(decodedRoma, romaLines))
-                romaLines = parseLrcText(decodedRoma);
-            if (!romaLines.empty())
-                attachSecondary(lines, romaLines, false);
-        }
-    }
-
     out = std::move(lines);
     return true;
 }
@@ -386,30 +325,19 @@ bool downloadQqLrc(CURL* curl, const std::string& songmid, std::vector<LyricLine
         return false;
 
     std::string lrc;
-    std::string trans;
-    std::string roma;
     try {
         auto j = nlohmann::json::parse(body, nullptr, false);
         if (j.is_discarded() || j.value("retcode", -1) != 0)
             return false;
         lrc = base64Decode(j.value("lyric", std::string()));
-        trans = base64Decode(j.value("trans", std::string()));
-        roma = base64Decode(j.value("roma", std::string()));
     } catch (const nlohmann::json::exception&) {
         return false;
     }
     if (lrc.empty())
         return false;
     out = parseLrcText(lrc);
-    if (!trans.empty())
-        attachSecondary(out, parseLrcText(trans), true);
-    if (!roma.empty())
-        attachSecondary(out, parseLrcText(roma), false);
     return !out.empty();
 }
-
-void attachQqSecondary(CURL*, const std::string&, std::vector<LyricLine>&,
-                       const LyricRequest*, const std::atomic<bool>*, long) {}
 
 void fillQqSongInfo(CURL* curl, const std::wstring& title, const std::wstring& artist,
                     int64_t durationMs, SongInfo& info, const LyricRequest* request,
@@ -443,101 +371,6 @@ void fillQqSongInfo(CURL* curl, const std::wstring& title, const std::wstring& a
                 }
             }
         }
-    }
-}
-
-bool fetchQqSongIntro(CURL* curl, const std::wstring& title, const std::wstring& artist,
-                      int64_t durationMs, QqSongIntro& out, const std::atomic<bool>* cancel,
-                      long timeoutMs) {
-    out = {};
-    if (!curl || title.empty() || (cancel && cancel->load()))
-        return false;
-    const std::wstring queryText = artist.empty() ? title : title + L" " + artist;
-    const MatchQuery q{title, artist, durationMs, extractVersionTags(title)};
-
-    // 优先使用桌面检索接口读取歌曲简介；若遇 2001 限流或请求失败，回退 do_search_v2。
-    nlohmann::json request;
-    request["comm"] = {{"ct", "19"}, {"cv", "1859"}, {"uin", "0"}};
-    request["req"] = {{"module", "music.search.SearchCgiService"},
-                      {"method", "DoSearchForQQMusicDesktop"},
-                      {"param",
-                       {{"query", toUtf8(queryText)},
-                        {"num_per_page", 5},
-                        {"page_num", 1},
-                        {"search_type", 0}}}};
-    const std::string data = request.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-    char* esc = curl_easy_escape(curl, data.c_str(), static_cast<int>(data.size()));
-    const std::string url =
-        "https://u.y.qq.com/cgi-bin/musicu.fcg?data=" + std::string(esc ? esc : "");
-    if (esc)
-        curl_free(esc);
-    std::string body;
-    bool primaryCompleted = false;
-    if (httpGet(curl, url, "https://y.qq.com/", body, nullptr, nullptr, nullptr, cancel,
-                timeoutMs)) {
-        try {
-            const auto j = nlohmann::json::parse(body, nullptr, false);
-            const auto reqIt = j.is_object() ? j.find("req") : j.end();
-            if (reqIt != j.end() && reqIt->is_object()) {
-                const int reqCode = reqIt->value("code", -1);
-                if (reqCode == 0) {
-                    primaryCompleted = true;
-                    const auto dataIt = reqIt->find("data");
-                    if (dataIt != reqIt->end() && dataIt->is_object()) {
-                        const auto bodyIt = dataIt->find("body");
-                        if (bodyIt != dataIt->end() && bodyIt->is_object()) {
-                            const auto songIt = bodyIt->find("song");
-                            if (songIt != bodyIt->end() && songIt->is_object()) {
-                                const auto listIt = songIt->find("list");
-                                if (listIt != songIt->end() &&
-                                    extractQqIntroFromList(*listIt, q, out))
-                                    return true;
-                            }
-                        }
-                    }
-                } else if (reqCode == 2001) {
-                    runtime_log::writef(
-                        L"[lyric][source=qq][intro] desktop-search rate-limited code=2001 "
-                        L"title=\"%ls\"",
-                        title.c_str());
-                }
-            }
-        } catch (const nlohmann::json::exception&) {
-            out = {};
-        }
-    }
-    if (primaryCompleted || (cancel && cancel->load()))
-        return false;
-
-    const std::string v2Body = buildQqSearchV2Payload(queryText, 5);
-    std::string v2Resp;
-    if (!httpPost(curl, "https://u.y.qq.com/cgi-bin/musicu.fcg", "https://y.qq.com/", v2Body,
-                  "application/json", v2Resp, nullptr, nullptr, cancel, timeoutMs,
-                  "https://y.qq.com"))
-        return false;
-    try {
-        const auto root = nlohmann::json::parse(v2Resp, nullptr, false);
-        if (root.is_discarded() || !root.is_object() || root.value("code", -1) != 0)
-            return false;
-        const auto reqIt = root.find("req_0");
-        if (reqIt == root.end() || !reqIt->is_object() || reqIt->value("code", -1) != 0)
-            return false;
-        const auto dataIt = reqIt->find("data");
-        if (dataIt == reqIt->end() || !dataIt->is_object())
-            return false;
-        const auto bodyIt = dataIt->find("body");
-        if (bodyIt == dataIt->end() || !bodyIt->is_object())
-            return false;
-        const auto songIt = bodyIt->find("item_song");
-        if (songIt == bodyIt->end() || !songIt->is_object())
-            return false;
-        const auto itemsIt = songIt->find("items");
-        if (itemsIt == songIt->end())
-            return false;
-        return extractQqIntroFromList(*itemsIt, q, out);
-    } catch (const nlohmann::json::exception&) {
-        out = {};
-        return false;
     }
 }
 

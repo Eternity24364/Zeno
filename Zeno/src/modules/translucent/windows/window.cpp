@@ -58,7 +58,7 @@ std::optional<std::wstring> Window::title() const
 	{
 		if (const DWORD lastErr = GetLastError(); lastErr != NO_ERROR)
 		{
-			HresultHandle(HRESULT_FROM_WIN32(lastErr), spdlog::level::info, L"Getting size of title of a window failed.");
+			HresultHandle(HRESULT_FROM_WIN32(lastErr), spdlog::level::debug, L"Getting size of title of a window failed.");
 			return std::nullopt;
 		}
 		else
@@ -80,7 +80,7 @@ std::optional<std::wstring> Window::title() const
 		{
 			if (const DWORD lastErr = GetLastError(); lastErr != NO_ERROR)
 			{
-				HresultHandle(HRESULT_FROM_WIN32(lastErr), spdlog::level::info, L"Getting title of a window failed.");
+				HresultHandle(HRESULT_FROM_WIN32(lastErr), spdlog::level::debug, L"Getting title of a window failed.");
 				failed = true;
 			}
 		}
@@ -109,7 +109,7 @@ std::optional<std::wstring> Window::classname() const
 		const int length = GetClassName(hwnd, data, static_cast<int>(count) + 1);
 		if (!length)
 		{
-			LastErrorHandle(spdlog::level::info, L"Getting class name of a window failed.");
+			LastErrorHandle(spdlog::level::debug, L"Getting class name of a window failed.");
 			failed = true;
 		}
 
@@ -139,14 +139,14 @@ std::optional<std::filesystem::path> Window::file() const
 		const wil::unique_process_handle processHandle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid));
 		if (!processHandle)
 		{
-			LastErrorHandle(spdlog::level::info, L"Getting process handle of a window failed.");
+			LastErrorHandle(spdlog::level::debug, L"Getting process handle of a window failed.");
 			return std::nullopt;
 		}
 
 		auto [loc, hr] = win32::GetProcessFileName(processHandle.get());
 		if (FAILED(hr))
 		{
-			HresultHandle(hr, spdlog::level::info, L"Getting file name of a window failed.");
+			HresultHandle(hr, spdlog::level::debug, L"Getting file name of a window failed.");
 			return std::nullopt;
 		}
 
@@ -178,7 +178,7 @@ std::optional<bool> Window::on_current_desktop() const
 		}
 		else
 		{
-			HresultHandle(hr, spdlog::level::info, L"Verifying if a window is on the current virtual desktop failed.");
+			HresultHandle(hr, spdlog::level::debug, L"Verifying if a window is on the current virtual desktop failed.");
 		}
 	}
 

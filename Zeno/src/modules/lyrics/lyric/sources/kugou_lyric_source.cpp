@@ -159,18 +159,11 @@ bool parseKrc(std::string content, std::vector<LyricLine>& out) {
     replaceAll(content, "&amp;", "&");
 
     std::vector<LyricLine> lines;
-    std::vector<size_t> lineRows; // lines[i] 在原始时间行中的序号，用于对齐 lyricContent
-    size_t timedRows = 0;
-    std::string languagePayload;
     std::istringstream ss(content);
     std::string raw;
     while (std::getline(ss, raw)) {
         if (!raw.empty() && raw.back() == '\r')
             raw.pop_back();
-        if (raw.compare(0, 10, "[language:") == 0 && raw.size() > 11 && raw.back() == ']') {
-            languagePayload = raw.substr(10, raw.size() - 11);
-            continue;
-        }
         // 行头必须是 [数字,数字]，否则为元数据行（ti:/ar:/language: 等）
         if (raw.size() < 3 || raw[0] != '[' || !std::isdigit(static_cast<unsigned char>(raw[1])))
             continue;
@@ -185,7 +178,6 @@ bool parseKrc(std::string content, std::vector<LyricLine>& out) {
         const long long lineStart = std::strtoll(header.c_str(), &end, 10);
         if (end != header.c_str() + comma)
             continue;
-        const size_t row = timedRows++;
         const long long lineDuration = std::strtoll(header.c_str() + comma + 1, nullptr, 10);
 
         // 逐字 token：<偏移,时长,0>文本
@@ -239,47 +231,9 @@ bool parseKrc(std::string content, std::vector<LyricLine>& out) {
         if (text.empty())
             continue;
         lines.push_back({static_cast<int64_t>(lineStart), text, std::move(chars)});
-        lineRows.push_back(row);
     }
     if (lines.empty())
         return false;
-    // KRC 的 language 元数据是 Base64 JSON；type=0 为音译，type=1 为翻译，
-    // lyricContent 按原始时间行（含空行）的顺序对应，不另带时间戳，须在排序前对齐。
-    if (!languagePayload.empty()) {
-        const auto lang = nlohmann::json::parse(base64Decode(languagePayload), nullptr, false);
-        const auto contentBlocks = lang.find("content");
-        if (contentBlocks != lang.end() && contentBlocks->is_array()) {
-            for (const auto& block : *contentBlocks) {
-                const auto typeIt = block.find("type");
-                const int type = typeIt != block.end() && typeIt->is_number_integer()
-                                     ? typeIt->get<int>()
-                                     : -1;
-                if (type != 0 && type != 1)
-                    continue;
-                const auto contentIt = block.find("lyricContent");
-                if (contentIt == block.end() || !contentIt->is_array())
-                    continue;
-                const auto& contentLines = *contentIt;
-                for (size_t i = 0; i < lines.size(); ++i) {
-                    const size_t contentRow = lineRows[i];
-                    if (contentRow >= contentLines.size() || !contentLines[contentRow].is_array())
-                        continue;
-                    std::wstring text;
-                    for (const auto& token : contentLines[contentRow]) {
-                        if (!token.is_string())
-                            continue;
-                        std::wstring part = toWide(token.get<std::string>());
-                        if (type == 0 && !text.empty() && !part.empty() && text.back() != L' ' &&
-                            part.front() != L' ')
-                            text += L' ';
-                        text += part;
-                    }
-                    text = trimW(text);
-                    (void)text;
-                }
-            }
-        }
-    }
     std::stable_sort(lines.begin(), lines.end(),
                      [](const LyricLine& a, const LyricLine& b) { return a.ms < b.ms; });
     out = std::move(lines);

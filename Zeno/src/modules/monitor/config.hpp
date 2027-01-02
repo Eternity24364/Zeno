@@ -78,25 +78,6 @@ namespace tm_lite
         return zeno::shared::IsSystemTaskbarLight();
     }
 
-    inline bool IsWin11TaskbarCenterAligned() noexcept
-    {
-        HKEY hKey = nullptr;
-        if (RegOpenKeyExW(
-                HKEY_CURRENT_USER,
-                L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
-                0,
-                KEY_READ,
-                &hKey) != ERROR_SUCCESS)
-        {
-            return true;
-        }
-        DWORD value = 1;
-        DWORD size = sizeof(value);
-        RegQueryValueExW(hKey, L"TaskbarAl", nullptr, nullptr, reinterpret_cast<LPBYTE>(&value), &size);
-        RegCloseKey(hKey);
-        return value != 0;
-    }
-
     inline std::wstring Utf8OrAnsiToWide(const std::string& str, UINT codePage = CP_ACP)
     {
         if (str.empty())
