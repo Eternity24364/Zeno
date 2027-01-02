@@ -37,7 +37,7 @@ namespace tm_lite
         constexpr UINT_PTR kTimerPosCheck      = 1;
         constexpr UINT_PTR kTimerResumeRefresh = 2;
         constexpr UINT_PTR kTimerUiReattach    = 10;
-        constexpr int kMaxUiReattachRetries    = 10;
+        constexpr int kMaxUiReattachRetries    = 40;
 
         // Context menu command IDs
         constexpr UINT kCmdHistory          = 40001;

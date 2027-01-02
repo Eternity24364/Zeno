@@ -10,8 +10,10 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <objbase.h>
+#include <oleauto.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <taskschd.h>
 #include <tlhelp32.h>
 #include <wincrypt.h>
 
@@ -80,6 +82,7 @@ namespace
         std::vector<CertMatch> machineCerts;
 
         bool hasRunKey = false;
+        bool hasScheduledTask = false;
         bool hasStartupApproved = false;
         bool hasNotifyIconSettings = false;
         bool hasLyricsDataDir = false;
@@ -739,6 +742,8 @@ namespace
         return dumps;
     }
 
+    bool QueryZenoScheduledTask(std::wstring* outActionPath);
+
     ScanResult ScanSystem(const Options& opt)
     {
         ScanResult scan;
@@ -768,6 +773,20 @@ namespace
                 const fs::path runDir = fs::path(cleaned).parent_path();
                 if (LooksLikeZenoDir(runDir))
                     AddUniqueDir(scan.portableDirs, runDir);
+            }
+        }
+        {
+            std::wstring taskActionPath;
+            if (QueryZenoScheduledTask(&taskActionPath))
+            {
+                scan.hasScheduledTask = true;
+                const std::wstring cleaned = TrimWhitespaceAndQuotes(taskActionPath);
+                if (!cleaned.empty())
+                {
+                    const fs::path taskDir = fs::path(cleaned).parent_path();
+                    if (LooksLikeZenoDir(taskDir))
+                        AddUniqueDir(scan.portableDirs, taskDir);
+                }
             }
         }
 
@@ -814,6 +833,103 @@ namespace
         scan.shortcuts = FindZenoShortcuts(IsElevated());
 
         return scan;
+    }
+
+    bool QueryZenoScheduledTask(std::wstring* outActionPath)
+    {
+        ITaskService* service = nullptr;
+        HRESULT hr = CoCreateInstance(CLSID_TaskScheduler, nullptr, CLSCTX_INPROC_SERVER,
+                                      IID_ITaskService, reinterpret_cast<void**>(&service));
+        if (FAILED(hr) || !service)
+            return false;
+
+        bool found = false;
+        VARIANT empty{};
+        VariantInit(&empty);
+        if (SUCCEEDED(service->Connect(empty, empty, empty, empty)))
+        {
+            ITaskFolder* root = nullptr;
+            BSTR rootPath = SysAllocString(L"\\");
+            if (rootPath && SUCCEEDED(service->GetFolder(rootPath, &root)) && root)
+            {
+                IRegisteredTask* task = nullptr;
+                BSTR taskName = SysAllocString(kAppName);
+                if (taskName && SUCCEEDED(root->GetTask(taskName, &task)) && task)
+                {
+                    found = true;
+                    if (outActionPath)
+                    {
+                        ITaskDefinition* def = nullptr;
+                        if (SUCCEEDED(task->get_Definition(&def)) && def)
+                        {
+                            IActionCollection* actions = nullptr;
+                            if (SUCCEEDED(def->get_Actions(&actions)) && actions)
+                            {
+                                IAction* action = nullptr;
+                                if (SUCCEEDED(actions->get_Item(1, &action)) && action)
+                                {
+                                    IExecAction* exec = nullptr;
+                                    if (SUCCEEDED(action->QueryInterface(IID_IExecAction, reinterpret_cast<void**>(&exec))) && exec)
+                                    {
+                                        BSTR pathBstr = nullptr;
+                                        if (SUCCEEDED(exec->get_Path(&pathBstr)) && pathBstr)
+                                        {
+                                            *outActionPath = pathBstr;
+                                            SysFreeString(pathBstr);
+                                        }
+                                        exec->Release();
+                                    }
+                                    action->Release();
+                                }
+                                actions->Release();
+                            }
+                            def->Release();
+                        }
+                    }
+                    task->Release();
+                }
+                if (taskName)
+                    SysFreeString(taskName);
+                root->Release();
+            }
+            if (rootPath)
+                SysFreeString(rootPath);
+        }
+        service->Release();
+        return found;
+    }
+
+    bool DeleteZenoScheduledTask()
+    {
+        ITaskService* service = nullptr;
+        HRESULT hr = CoCreateInstance(CLSID_TaskScheduler, nullptr, CLSCTX_INPROC_SERVER,
+                                      IID_ITaskService, reinterpret_cast<void**>(&service));
+        if (FAILED(hr) || !service)
+            return false;
+
+        bool deleted = false;
+        VARIANT empty{};
+        VariantInit(&empty);
+        if (SUCCEEDED(service->Connect(empty, empty, empty, empty)))
+        {
+            ITaskFolder* root = nullptr;
+            BSTR rootPath = SysAllocString(L"\\");
+            if (rootPath && SUCCEEDED(service->GetFolder(rootPath, &root)) && root)
+            {
+                BSTR taskName = SysAllocString(kAppName);
+                if (taskName && SUCCEEDED(root->DeleteTask(taskName, 0)))
+                {
+                    deleted = true;
+                }
+                if (taskName)
+                    SysFreeString(taskName);
+                root->Release();
+            }
+            if (rootPath)
+                SysFreeString(rootPath);
+        }
+        service->Release();
+        return deleted;
     }
 
     bool ClearReadOnlyAndDeleteFile(const fs::path& file)
@@ -1309,12 +1425,16 @@ namespace
             }
         }
 
-        // Step 5: Remove all Registry entries & shell traces
+        // Step 5: Remove Scheduled Task, Registry entries & shell traces
+        if (DeleteZenoScheduledTask())
+            ++report.regItemsRemoved;
         if (DeleteRegValueIfPresent(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", kAppName))
             ++report.regItemsRemoved;
         if (DeleteRegValueIfPresent(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", kAppName))
             ++report.regItemsRemoved;
         if (DeleteRegValueIfPresent(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder", L"Zeno.lnk"))
+            ++report.regItemsRemoved;
+        if (RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Zeno") == ERROR_SUCCESS)
             ++report.regItemsRemoved;
         if (RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zeno") == ERROR_SUCCESS)
             ++report.regItemsRemoved;
@@ -1552,6 +1672,8 @@ namespace
             addLine(L"应用执行别名：%LOCALAPPDATA%\\Microsoft\\WindowsApps\\zeno.exe");
         if (!scan.userCerts.empty() || !scan.machineCerts.empty())
             addLine(L"自签名代码签名证书：CN=Zeno（受信任根证书 / 受信任人存储）");
+        if (scan.hasScheduledTask)
+            addLine(L"开机自启动计划任务：\\Zeno");
         if (scan.hasRunKey || scan.hasStartupApproved)
             addLine(L"开机自启动注册表项：HKCU\\...\\Run\\Zeno 及 StartupApproved");
         if (scan.hasNotifyIconSettings)

@@ -48,6 +48,7 @@ public:
 
 	void Show();
 	void Hide();
+	[[nodiscard]] bool IsShowing() const noexcept { return m_CurrentlyShowing; }
 
 	void SendNotification(uint16_t textResource, UINT flags, DWORD infoFlags);
 

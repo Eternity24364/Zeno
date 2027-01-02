@@ -14,7 +14,9 @@ namespace zeno::host
 	{
 	public:
 		static constexpr UINT_PTR kTimerMonitorReattach = 10;
+		static constexpr UINT_PTR kTimerTrayRetry       = 11;
 		static constexpr int kMaxMonitorReattachRetries = 10;
+		static constexpr int kMaxTrayRetries            = 15;
 
 		enum HostMenuCmd : UINT
 		{
@@ -38,6 +40,7 @@ namespace zeno::host
 		const std::optional<UINT> m_newInstanceMessage;
 		const std::optional<UINT> m_reloadMonitorConfigMessage;
 		int m_monitorReattachRetries{ 0 };
+		int m_trayRetries{ 0 };
 		bool m_wtsRegistered{ false };
 		bool m_menuOpen{ false };
 	};

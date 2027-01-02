@@ -39,11 +39,17 @@ namespace zeno::host
 		}
 
 		Show();
+		if (!IsShowing())
+		{
+			// Early logon boot: notification area may still be initializing
+			SetTimer(handle(), kTimerTrayRetry, 1000, nullptr);
+		}
 	}
 
 	HostWindow::~HostWindow() noexcept
 	{
 		KillTimer(handle(), kTimerMonitorReattach);
+		KillTimer(handle(), kTimerTrayRetry);
 		UnregisterHotKey(handle(), RESET_STATE_GLOBAL_HOTKEY_ID);
 		if (m_wtsRegistered)
 		{
@@ -125,6 +131,20 @@ namespace zeno::host
 			if (wParam == kTimerMonitorReattach)
 			{
 				TryReattachMonitor();
+				return 0;
+			}
+			if (wParam == kTimerTrayRetry)
+			{
+				if (IsShowing() || m_app.IsShuttingDown() || ++m_trayRetries > kMaxTrayRetries)
+				{
+					KillTimer(handle(), kTimerTrayRetry);
+				}
+				else
+				{
+					Show();
+					if (IsShowing())
+						KillTimer(handle(), kTimerTrayRetry);
+				}
 				return 0;
 			}
 			break;

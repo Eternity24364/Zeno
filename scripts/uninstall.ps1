@@ -222,6 +222,20 @@ if ($runVal) {
     if (Test-LooksLikeZenoDir $runDir) { Add-UniqueDir $portableDirs $runDir }
 }
 
+try {
+    $ts = New-Object -ComObject Schedule.Service
+    $ts.Connect()
+    $task = $ts.GetFolder('\').GetTask('Zeno')
+    if ($task) {
+        foreach ($act in $task.Definition.Actions) {
+            if ($act.Path) {
+                $taskDir = Split-Path ($act.Path.Trim().Trim('"')) -Parent
+                if (Test-LooksLikeZenoDir $taskDir) { Add-UniqueDir $portableDirs $taskDir }
+            }
+        }
+    }
+} catch {}
+
 Get-Process -Name 'Zeno' -ErrorAction SilentlyContinue | ForEach-Object {
     if ($_.Path) {
         $pDir = Split-Path $_.Path -Parent
@@ -318,11 +332,17 @@ if (Test-IsAdmin) {
     Write-Host '  [警告] 非管理员权限，跳过本地计算机存储中的 CN=Zeno 证书。' -ForegroundColor Yellow
 }
 
-# 6. 清理注册表项（自启动、StartupApproved、托盘图标设置、MuiCache、AppCompat）
-Write-Host '[5/7] 正在清理注册表与系统托盘残留...'
+# 6. 清理计划任务、注册表项（自启动、StartupApproved、托盘图标设置、MuiCache、AppCompat）
+Write-Host '[5/7] 正在清理计划任务、注册表与系统托盘残留...'
+try {
+    $ts = New-Object -ComObject Schedule.Service
+    $ts.Connect()
+    $ts.GetFolder('\').DeleteTask('Zeno', 0)
+} catch {}
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Zeno' -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' -Name 'Zeno' -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' -Name 'Zeno.lnk' -ErrorAction SilentlyContinue
+Remove-Item -Path 'HKCU:\Software\Zeno' -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Zeno' -Recurse -Force -ErrorAction SilentlyContinue
 
 $notifyRoot = 'HKCU:\Control Panel\NotifyIconSettings'

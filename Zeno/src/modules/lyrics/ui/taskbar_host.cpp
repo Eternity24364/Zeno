@@ -34,7 +34,7 @@ constexpr UINT kMsgScheduledFrame = WM_APP + 10;
 constexpr UINT_PTR kTimerPauseCollapse = 1;
 constexpr UINT_PTR kTimerProbePoll = 2;
 constexpr UINT_PTR kTimerReattach = 3;
-constexpr int kMaxReattachAttempts = 30;
+constexpr int kMaxReattachAttempts = 50;
 
 constexpr double kFrameInterval60FpsMs = 1000.0 / 60.0;
 constexpr float kPi = 3.14159265358979323846f;

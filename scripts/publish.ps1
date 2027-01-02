@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$version = '1.0.1.0'
+$version = '1.0.1.1'
 $portableFiles = @(
     'Zeno.exe',
     'ExplorerHooks.dll',

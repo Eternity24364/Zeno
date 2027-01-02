@@ -25,6 +25,9 @@ namespace zeno::host
 		autoStartCbs.setEnabled = [](bool on) { AutoStart::SetEnabled(on); };
 
 		m_lyrics->Initialize(hInst, m_hostWindow.handle(), [this]() { Shutdown(); }, std::move(autoStartCbs));
+
+		// One-time silent migration from slow Run/StartupTask to instant Task Scheduler logon task
+		AutoStart::UpgradeLegacyIfNeeded();
 	}
 
 	HostApplication::~HostApplication()
